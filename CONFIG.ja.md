@@ -58,6 +58,7 @@ Serverの`appsettings.json`に保存します。パッケージの既定値は�
 | [`DatabasePath`](#itoguruma-databasepath) | いいえ | null許容パス文字列 | `null` | `%LOCALAPPDATA%\Itoguruma\messages.db`を使用。 |
 | [`AuthenticationToken`](#itoguruma-authenticationtoken) | いいえ | 未使用の予約項目 | `null` | 無視。認証には資格情報マネージャーが必要。 |
 | [`CrRoot`](#itoguruma-crroot) | いいえ | null許容ディレクトリパス | `null` | 正式なCR配送は無効。 |
+| [`HataoriMcpUrl`](#itoguruma-hataorimcpurl) | いいえ | null許容のHTTP loopback URL | `http://127.0.0.1:45440/mcp` | schema version 2のCRは`dependency/hataori`で拒否。 |
 
 <a id="itoguruma-language"></a>
 ### Itoguruma Language
@@ -115,6 +116,17 @@ Serverの`appsettings.json`に保存します。パッケージの既定値は�
 - 制約：対象ファイルはこのルートの`inbox/<target_project>/`配下に存在し、正規のCR検証に合格する必要があります。このルートと要求された`cr_path`の両方について、シンボリックリンクとジャンクションを最終的な実体へ解決してから比較するため、ジャンクションの別名と実体のパスはどちらでも受け付けます（例：`E:\Workspace\Projects\CRs`を指すジャンクション`F:\Workspace\Projects\CRs`）。実体のルートの`inbox/<target_project>/`の外へ解決されるリンクは拒否します。`inspect_change_request`は要求されたとおりのパスを返します。
 - 環境変数による上書き：.NET標準キー`Itoguruma__CrRoot`を使用します。旧名風の`ITOGURUMA_CR_ROOT`は読み込まれません。
 - 例：`"CrRoot": "E:\\Workspace\\Projects\\CRs"`（Serverから参照可能な共有ルートに置き換え。ジャンクションの別名ではなく実体のパスを推奨）。
+
+<a id="itoguruma-hataorimcpurl"></a>
+### Itoguruma HataoriMcpUrl
+
+- 用途：schema version 2のCRの実行責任タスクを確認するため、ServerがHataori MCPへ`task_get`を問い合わせる宛先です。[ADR 0009](docs/adr/0009-change-request-execution-responsibility.md)を参照してください。
+- 型：ホストがloopbackアドレスのHTTP絶対URL（null許容）。
+- 既定値と省略時：同梱テンプレートは`http://127.0.0.1:45440/mcp`です。`null`または空の場合、schema version 2のCRは`hataori_unavailable`で拒否します。schema version 1のCRには影響しません。
+- 制約：HTTP以外、またはloopback以外のURLではServerが起動しません。送るのはTask IDだけです。問い合わせは10秒で打ち切り、その場合CRは拒否します。
+- アップグレード：インストーラーは既存の値を保持し、キーがない場合だけ同梱の既定値を追加します。Hataoriが別のポートで待ち受ける場合だけ変更し、Serverを再起動してください。
+- 環境変数による上書き：`Itoguruma__HataoriMcpUrl`。
+- 例：`"HataoriMcpUrl": "http://127.0.0.1:45440/mcp"`。
 
 ## ログ設定
 
@@ -331,7 +343,8 @@ args = ["--url", "http://127.0.0.1:47631/mcp"]
     "SingleInstanceWaitSeconds": 5,
     "DatabasePath": "C:\\Itoguruma\\data\\messages.db",
     "AuthenticationToken": null,
-    "CrRoot": null
+    "CrRoot": null,
+    "HataoriMcpUrl": "http://127.0.0.1:45440/mcp"
   },
   "Logging": {
     "LogLevel": {

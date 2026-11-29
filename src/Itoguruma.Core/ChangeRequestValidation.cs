@@ -3,14 +3,16 @@ using System.Text.Json.Serialization;
 
 namespace Itoguruma.Core;
 
-/// <summary>CR payloadのバージョン1を表します。</summary>
+/// <summary>CR payload（schema version 1または2）を表します。実行責任の2項目はversion 2で必須です。</summary>
 public sealed record ChangeRequestPayload(
     [property: JsonPropertyName("schema_version")] int SchemaVersion,
     [property: JsonPropertyName("cr_path")] string CrPath,
     [property: JsonPropertyName("source_project")] string SourceProject,
     [property: JsonPropertyName("target_project")] string TargetProject,
     [property: JsonPropertyName("priority")] string Priority,
-    [property: JsonPropertyName("status")] string Status);
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("responsible_project")] string? ResponsibleProject = null,
+    [property: JsonPropertyName("responsible_task")] string? ResponsibleTask = null);
 
 /// <summary>CRファイルとpayloadの整合性検証結果です。</summary>
 public sealed record ChangeRequestInspection(
@@ -20,13 +22,42 @@ public sealed record ChangeRequestInspection(
     string Priority,
     string RecordedStatus,
     string CurrentStatus,
-    bool StatusMatches);
+    bool StatusMatches,
+    int SchemaVersion = 1,
+    string? ResponsibleProject = null,
+    string? ResponsibleTask = null,
+    string ResponsibilityStatus = ChangeRequestResponsibilityStates.NotRequired,
+    IReadOnlyList<string>? Warnings = null)
+{
+    /// <summary>ジャンクション等を解決した実体パスです。責任記録のキーに使い、出力には含めません。</summary>
+    [JsonIgnore]
+    public string CanonicalPath { get; init; } = CrPath;
+}
+
+/// <summary>検査結果に表示する実行責任の状態です。</summary>
+public static class ChangeRequestResponsibilityStates
+{
+    /// <summary>schema version 1のため実行責任を検証していません。</summary>
+    public const string NotRequired = "not_required";
+    /// <summary>実行責任はまだ記録されていません（最初の送信で記録されます）。</summary>
+    public const string Unbound = "unbound";
+    /// <summary>記録済みの実行責任と一致します。</summary>
+    public const string Bound = "bound";
+    /// <summary>移管通知のACK待ちです。</summary>
+    public const string TransferPending = "transfer_pending";
+    /// <summary>記録済みの実行責任と異なります。</summary>
+    public const string Conflict = "conflict";
+}
 
 /// <summary>共有CR領域にあるCRファイルを検証します。</summary>
-public sealed class ChangeRequestValidator(string crRoot)
+public sealed class ChangeRequestValidator(string crRoot, TimeProvider? timeProvider = null)
 {
-    private const int SupportedSchemaVersion = 1;
+    private const int LegacySchemaVersion = 1;
+    private const int CurrentSchemaVersion = 2;
+    /// <summary>schema version 1を受理する期限（この時刻以降は拒否）です。ADR 0009を参照します。</summary>
+    public static readonly DateTimeOffset LegacySchemaCutoff = new(2027, 1, 1, 0, 0, 0, TimeSpan.FromHours(9));
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private static readonly string[] RequiredHeadings = ["## 背景", "## 依頼内容", "## 完了条件", "## 受け取り結果"];
     private static readonly HashSet<string> AllowedStatuses = new(StringComparer.Ordinal)
         { "未着手", "対応中", "完了", "分割済み" };
@@ -41,7 +72,7 @@ public sealed class ChangeRequestValidator(string crRoot)
         CancellationToken cancellationToken = default)
     {
         var payload = ParsePayload(payloadJson);
-        ValidatePayload(payload);
+        var warnings = ValidatePayload(payload);
         var (path, realPath) = ValidatePath(payload);
         var content = await File.ReadAllTextAsync(realPath, cancellationToken);
         var source = ReadField(content, "依頼元");
@@ -57,8 +88,18 @@ public sealed class ChangeRequestValidator(string crRoot)
         RequireEqual(payload.TargetProject, target, "target_project", "依頼先", payloadJson);
         RequireEqual(payload.Priority, priority, "priority", "優先度", payloadJson);
         if (requireStatusMatch) RequireEqual(payload.Status, currentStatus, "status", "状態", payloadJson);
+        if (payload.SchemaVersion == CurrentSchemaVersion)
+        {
+            RequireEqual(payload.ResponsibleProject!, ReadField(content, "実行責任Project"),
+                "responsible_project", "実行責任Project", payloadJson);
+            RequireEqual(payload.ResponsibleTask!, ReadField(content, "実行責任タスク"),
+                "responsible_task", "実行責任タスク", payloadJson);
+        }
         return new(path, source, target, priority, payload.Status, currentStatus,
-            string.Equals(payload.Status, currentStatus, StringComparison.Ordinal));
+            string.Equals(payload.Status, currentStatus, StringComparison.Ordinal),
+            payload.SchemaVersion, payload.ResponsibleProject, payload.ResponsibleTask,
+            Warnings: warnings)
+        { CanonicalPath = realPath };
     }
 
     private static ChangeRequestPayload ParsePayload(string? payloadJson)
@@ -72,14 +113,31 @@ public sealed class ChangeRequestValidator(string crRoot)
         }
         catch (JsonException exception)
         {
-            throw new ArgumentException("change_request payload_json does not match schema version 1.", nameof(payloadJson), exception);
+            throw new ArgumentException("change_request payload_json does not match the change_request schema.", nameof(payloadJson), exception);
         }
     }
 
-    private static void ValidatePayload(ChangeRequestPayload payload)
+    /// <summary>payloadの形式を検証し、利用者へ返す警告を返します。</summary>
+    private IReadOnlyList<string> ValidatePayload(ChangeRequestPayload payload)
     {
-        if (payload.SchemaVersion != SupportedSchemaVersion)
+        IReadOnlyList<string> warnings = [];
+        if (payload.SchemaVersion == LegacySchemaVersion)
+        {
+            if (_timeProvider.GetUtcNow() >= LegacySchemaCutoff)
+                throw new ChangeRequestResponsibilityException(ChangeRequestErrorCodes.ResponsibilityRequired,
+                    "change_request schema_version 1 is no longer accepted. Use schema_version 2 with responsible_project and responsible_task.");
+            warnings = ["change_request schema_version 1 is accepted only until 2026-12-31 (JST). Use schema_version 2 with responsible_project and responsible_task."];
+        }
+        else if (payload.SchemaVersion == CurrentSchemaVersion)
+        {
+            if (string.IsNullOrWhiteSpace(payload.ResponsibleProject) || string.IsNullOrWhiteSpace(payload.ResponsibleTask))
+                throw new ChangeRequestResponsibilityException(ChangeRequestErrorCodes.ResponsibilityRequired,
+                    "change_request schema_version 2 requires responsible_project and responsible_task.");
+        }
+        else
+        {
             throw new ArgumentException("Unsupported change_request schema_version.", nameof(payload));
+        }
         RequireText(payload.CrPath, "cr_path");
         RequireText(payload.SourceProject, "source_project");
         RequireText(payload.TargetProject, "target_project");
@@ -90,6 +148,7 @@ public sealed class ChangeRequestValidator(string crRoot)
         if (payload.TargetProject.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0
             || payload.TargetProject is "." or "..")
             throw new ArgumentException("target_project must be a single directory name.", nameof(payload));
+        return warnings;
     }
 
     /// <summary>要求されたパス（報告用）と、ジャンクション等を解決した実体パス（検証・読取用）を返します。</summary>

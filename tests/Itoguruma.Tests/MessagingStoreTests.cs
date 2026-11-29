@@ -88,7 +88,7 @@ public sealed class MessagingStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task Initialize_WhenCreatingDatabase_CreatesLeaseOwnershipSchemaVersionNine()
+    public async Task Initialize_WhenCreatingDatabase_CreatesLeaseOwnershipColumnsAtCurrentSchemaVersion()
     {
         var store = CreateStore();
         await store.InitializeAsync();
@@ -105,7 +105,7 @@ public sealed class MessagingStoreTests : IDisposable
         await using var reader = await columnsCommand.ExecuteReaderAsync();
         while (await reader.ReadAsync()) columns.Add(reader.GetString(1));
 
-        Assert.Equal(9, version);
+        Assert.Equal(10, version);
         Assert.Contains("lease_id", columns);
         Assert.Contains("lease_owner_agent_id", columns);
         Assert.Contains("delivery_attempt_count", columns);

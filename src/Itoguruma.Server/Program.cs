@@ -76,9 +76,14 @@ static async Task<int> RunServerAsync(string[] args)
     builder.WebHost.UseUrls(serverUrl);
     var crRoot = builder.Configuration["Itoguruma:CrRoot"];
     var changeRequestValidator = string.IsNullOrWhiteSpace(crRoot) ? null : new ChangeRequestValidator(crRoot);
+    var hataoriUri = ReadHataoriUri(builder.Configuration["Itoguruma:HataoriMcpUrl"]);
+    builder.Services.AddHttpClient(nameof(HataoriTaskRegistry));
     builder.Services.AddSingleton(provider => new MessagingService(
         new SqliteMessageStore(databasePath, logger: provider.GetRequiredService<ILogger<SqliteMessageStore>>()),
-        changeRequestValidator));
+        changeRequestValidator,
+        hataoriUri is null ? null : new HataoriTaskRegistry(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(HataoriTaskRegistry)),
+            hataoriUri, provider.GetRequiredService<ILogger<HataoriTaskRegistry>>())));
     builder.Services.AddSingleton<IUserTokenStore>(tokenStore);
     builder.Services.AddSingleton<AuthenticationTokenService>();
     builder.Services
@@ -174,6 +179,15 @@ static string SanitizeLogValue(string value, int maximumLength)
 {
     if (value.Length > maximumLength) value = value[..maximumLength];
     return new string(value.Select(character => char.IsControl(character) ? '?' : character).ToArray());
+}
+
+// Hataori MCPのURLはHTTPのloopbackに限定します（ADR 0009）。未設定ならnullで、schema version 2のCRは拒否されます。
+static Uri? ReadHataoriUri(string? value)
+{
+    if (string.IsNullOrWhiteSpace(value)) return null;
+    if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || !uri.IsLoopback || uri.Scheme != Uri.UriSchemeHttp)
+        throw new InvalidOperationException("Itoguruma:HataoriMcpUrl must be an HTTP loopback URL.");
+    return uri;
 }
 
 static string? GetOption(string[] arguments, string name)

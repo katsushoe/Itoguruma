@@ -2,10 +2,12 @@ using System.Text.Json;
 
 namespace Itoguruma.Core;
 
-public sealed class MessagingService(IMessageStore store, ChangeRequestValidator? changeRequestValidator = null)
+public sealed class MessagingService(IMessageStore store, ChangeRequestValidator? changeRequestValidator = null,
+    ITaskRegistry? taskRegistry = null)
 {
     private static readonly HashSet<string> MessageTypes = new(StringComparer.Ordinal)
         { "message", "notification", "system", "change_request" };
+    private readonly ChangeRequestResponsibilityPolicy _responsibility = new(store, taskRegistry);
 
     public Task InitializeAsync(CancellationToken cancellationToken = default) => store.InitializeAsync(cancellationToken);
 
@@ -45,9 +47,54 @@ public sealed class MessagingService(IMessageStore store, ChangeRequestValidator
         {
             if (changeRequestValidator is null)
                 throw new ArgumentException("change_request delivery is not configured.", nameof(request));
-            await changeRequestValidator.InspectAsync(request.PayloadJson, cancellationToken: cancellationToken);
+            var inspection = await changeRequestValidator.InspectAsync(request.PayloadJson, cancellationToken: cancellationToken);
+            if (inspection.SchemaVersion >= 2)
+            {
+                var projectId = await _responsibility.ValidateTaskAsync(inspection, cancellationToken);
+                await _responsibility.ClaimAsync(inspection, projectId, cancellationToken);
+            }
         }
         return await store.SendMessageAsync(request, cancellationToken);
+    }
+
+    /// <summary>
+    /// CRの実行責任を移管します。CR正本は新しい実行責任へ更新済みである必要があり、
+    /// 旧・新Projectへ移管通知を送ります。新ProjectがACKするまで移管は確定しません。
+    /// </summary>
+    public async Task<ChangeRequestTransferResult> TransferChangeRequestAsync(string senderAgentId, string provider,
+        string threadId, string? payloadJson, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    {
+        if (changeRequestValidator is null)
+            throw new InvalidOperationException("change_request delivery is not configured.");
+        var inspection = await changeRequestValidator.InspectAsync(payloadJson, cancellationToken: cancellationToken);
+        if (inspection.SchemaVersion < 2)
+            throw new ChangeRequestResponsibilityException(ChangeRequestErrorCodes.ResponsibilityRequired,
+                "transfer_change_request requires change_request schema_version 2.");
+        var toProject = await _responsibility.ValidateTaskAsync(inspection, cancellationToken);
+        var record = await _responsibility.RequireTransferableAsync(inspection, toProject, cancellationToken);
+        var fromProject = record.EffectiveProject;
+        var fromTask = record.EffectiveTask;
+        var toTask = inspection.ResponsibleTask!;
+        var notification = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["schema_version"] = 1,
+            ["kind"] = "change_request_transfer",
+            ["cr_path"] = inspection.CrPath,
+            ["from_project"] = fromProject,
+            ["from_task"] = fromTask,
+            ["to_project"] = toProject,
+            ["to_task"] = toTask
+        });
+        var messageId = await store.SendMessageAsync(new SendMessageRequest(senderAgentId, [fromProject, toProject],
+            $"CR responsibility transfer: {Path.GetFileName(inspection.CrPath)} from {fromProject} ({fromTask}) to {toProject} ({toTask}). " +
+            $"The transfer completes when {toProject} acknowledges this message.",
+            threadId, provider, MessageType: "notification", PayloadJson: notification,
+            IdempotencyKey: idempotencyKey), cancellationToken);
+        if (!await store.BeginChangeRequestTransferAsync(ChangeRequestResponsibilityPolicy.KeyOf(inspection),
+                fromProject, fromTask, toProject, toTask, messageId, cancellationToken))
+            throw new ChangeRequestResponsibilityException(ChangeRequestErrorCodes.ResponsibilityConflict,
+                "The recorded responsibility changed while the transfer was being requested. Inspect the CR and retry.");
+        return new(messageId, inspection.CrPath, fromProject, fromTask, toProject, toTask, "pending_acknowledgement");
     }
 
     public Task<IReadOnlyList<Message>> GetMessagesAsync(string agentId, int limit = 50,
@@ -57,10 +104,19 @@ public sealed class MessagingService(IMessageStore store, ChangeRequestValidator
         store.GetMessagesAsync(agentId, limit, leaseDuration, threadId, messageType, consumerAgentId, cancellationToken);
 
     /// <summary>保存済みpayloadとCRファイルの現在状態を再検証します。</summary>
-    public Task<ChangeRequestInspection> InspectChangeRequestAsync(string? payloadJson,
-        CancellationToken cancellationToken = default) =>
-        changeRequestValidator?.InspectAsync(payloadJson, requireStatusMatch: false, cancellationToken)
-        ?? throw new InvalidOperationException("change_request delivery is not configured.");
+    public async Task<ChangeRequestInspection> InspectChangeRequestAsync(string? payloadJson,
+        CancellationToken cancellationToken = default)
+    {
+        if (changeRequestValidator is null)
+            throw new InvalidOperationException("change_request delivery is not configured.");
+        var inspection = await changeRequestValidator.InspectAsync(payloadJson, requireStatusMatch: false, cancellationToken);
+        if (inspection.SchemaVersion < 2) return inspection;
+        var projectId = await _responsibility.ValidateTaskAsync(inspection, cancellationToken);
+        return inspection with
+        {
+            ResponsibilityStatus = await _responsibility.DescribeAsync(inspection, projectId, cancellationToken)
+        };
+    }
 
     public Task<bool> AckMessageAsync(string agentId, string consumerAgentId, string messageId, string leaseId,
         CancellationToken cancellationToken = default) =>

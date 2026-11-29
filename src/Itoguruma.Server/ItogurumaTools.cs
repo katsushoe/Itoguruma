@@ -26,6 +26,8 @@ public sealed class ItogurumaTools(MessagingService service, AuthenticationToken
         | `validation/argument` | A parameter value is missing or invalid (e.g. no recipient, unsupported `message_type`, malformed `payload_json`). | Fix the parameter named in the error and retry. |
         | `validation/provider` | The required provider is missing or invalid. | Supply the sender provider using lowercase ASCII letters, digits, or hyphens, then retry with the same `idempotency_key`. |
         | `validation/change_request` | A CR path, payload field, canonical file field, or status is invalid or inconsistent. | Correct the CR payload or canonical file; do not fall back to a normal message. |
+        | `validation/change_request_responsibility` | The CR responsible_project or responsible_task is missing, unknown, not Active, owned by another project, conflicts with the recorded responsibility, or is being transferred. | Correct the CR file and payload, register the responsible task in Hataori, or use transfer_change_request. |
+        | `dependency/hataori` | Hataori could not be queried to verify the responsible task. | Start Hataori or configure Itoguruma:HataoriMcpUrl, then retry with the same `idempotency_key`. |
         | `validation/project_recipient` | The recipient Project ID is malformed or the project is disabled. | Use list_projects, select the canonical Project ID, and retry with the same `idempotency_key`. |
         | `sqlite/transaction/conflict` | The message database is temporarily busy or locked. | Retry with the same `idempotency_key`. |
         | `sqlite/transaction/failure` | The message database operation failed. | Inspect the server log before retrying. |
@@ -282,6 +284,14 @@ public sealed class ItogurumaTools(MessagingService service, AuthenticationToken
                 exception.AttemptedProjectId,
                 exception.Candidates), isError: true);
         }
+        catch (ChangeRequestResponsibilityException exception)
+        {
+            return ResponsibilityError(exception);
+        }
+        catch (TaskRegistryUnavailableException exception)
+        {
+            return HataoriUnavailableError(exception);
+        }
         catch (ArgumentException exception)
         {
             var isChangeRequest = string.Equals(message_type, "change_request", StringComparison.Ordinal);
@@ -317,6 +327,14 @@ public sealed class ItogurumaTools(MessagingService service, AuthenticationToken
         {
             return CreateResult(await service.InspectChangeRequestAsync(payload_json, cancellationToken));
         }
+        catch (ChangeRequestResponsibilityException exception)
+        {
+            return ResponsibilityError(exception);
+        }
+        catch (TaskRegistryUnavailableException exception)
+        {
+            return HataoriUnavailableError(exception);
+        }
         catch (ArgumentException exception)
         {
             return CreateResult(new ToolError(
@@ -336,6 +354,60 @@ public sealed class ItogurumaTools(MessagingService service, AuthenticationToken
                 true), isError: true);
         }
     }
+
+    /// <summary>CRの実行責任を移管し、旧・新Projectへ移管通知を送ります。</summary>
+    [McpServerTool(Name = "transfer_change_request", Idempotent = true, UseStructuredContent = true,
+        OutputSchemaType = typeof(ToolData<ChangeRequestTransferResult>))]
+    [Description("""
+        Transfer the responsibility of a change request to another project and Hataori task.
+        First update the canonical CR file fields 実行責任Project and 実行責任タスク to the new values, then pass a
+        schema_version 2 payload_json that matches the updated file. Itoguruma verifies the new task in Hataori,
+        notifies both the previous and the new project inbox, and completes the transfer only after the new
+        project acknowledges the notification. Until then, change_request messages for the CR are rejected.
+        """)]
+    public async Task<CallToolResult> TransferChangeRequest(string sender_agent_id, string provider,
+        string thread_id, string payload_json, string? idempotency_key = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return CreateResult(await service.TransferChangeRequestAsync(
+                sender_agent_id, provider, thread_id, payload_json, idempotency_key, cancellationToken));
+        }
+        catch (ChangeRequestResponsibilityException exception)
+        {
+            return ResponsibilityError(exception);
+        }
+        catch (TaskRegistryUnavailableException exception)
+        {
+            return HataoriUnavailableError(exception);
+        }
+        catch (ProviderValidationException exception)
+        {
+            return CreateResult(new ToolError("invalid_provider", "validation/provider", exception.Message,
+                "Supply the sender provider using lowercase ASCII letters, digits, or hyphens, then retry.", true), isError: true);
+        }
+        catch (ArgumentException exception)
+        {
+            return CreateResult(new ToolError("invalid_change_request", "validation/change_request", exception.Message,
+                "Correct the CR payload or canonical CR file and retry.", true), isError: true);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return CreateResult(new ToolError("change_request_not_configured", "configuration/change_request",
+                exception.Message, "Configure Itoguruma:CrRoot and restart the server.", true), isError: true);
+        }
+    }
+
+    private static CallToolResult ResponsibilityError(ChangeRequestResponsibilityException exception) =>
+        CreateResult(new ToolError(exception.ErrorCode, "validation/change_request_responsibility", exception.Message,
+            "Correct the responsible project and task in the CR file and payload, register the task in Hataori with the project ID as agentId, or use transfer_change_request.",
+            false), isError: true);
+
+    private static CallToolResult HataoriUnavailableError(TaskRegistryUnavailableException exception) =>
+        CreateResult(new ToolError("hataori_unavailable", "dependency/hataori", exception.Message,
+            "Start Hataori or configure Itoguruma:HataoriMcpUrl, restart the server if the setting changed, then retry.",
+            true), isError: true);
 
     /// <summary>リース済みメッセージを確認済みにします。</summary>
     [McpServerTool(Name = "ack_message", Idempotent = true, UseStructuredContent = true)]

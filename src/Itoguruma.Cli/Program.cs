@@ -101,6 +101,10 @@ try
             ("offset", Number("--offset", 0)))),
         "inspect-change-request" => await service.CallAsync("inspect_change_request", Values(
             ("payload_json", Required("--payload-json")))),
+        "transfer-change-request" => await service.CallAsync("transfer_change_request", Values(
+            ("sender_agent_id", Required("--from")), ("provider", Required("--provider")),
+            ("thread_id", Required("--thread")), ("payload_json", Required("--payload-json")),
+            ("idempotency_key", Option("--idempotency-key")))),
         _ => throw new ArgumentException(AppLocalization.Text($"Unknown command: {arguments[0]}", $"不明なコマンドです: {arguments[0]}"))
     };
     WriteJson(result);
@@ -176,8 +180,8 @@ int Number(string name, int fallback) => int.TryParse(Option(name), out var valu
 static int Usage()
 {
     Console.WriteLine(AppLocalization.Text(
-        "itoguruma configure|unconfigure codex|claude [--url <server-url>] [--proxy-path <path>] | register|agents|unregister|delete-agent-history|send|inbox|ack|history|inspect-change-request|hook|auth|project|version [options]\nBusiness commands connect to the running Itoguruma server. Configure Itoguruma:ServerUrl in the shared appsettings.json or pass --url <server-url>.",
-        "itoguruma configure|unconfigure codex|claude [--url <server-url>] [--proxy-path <path>] | register|agents|unregister|delete-agent-history|send|inbox|ack|history|inspect-change-request|hook|auth|project|version [options]\n業務コマンドは起動中のItogurumaサーバーへ接続します。共有appsettings.jsonにItoguruma:ServerUrlを設定するか、--url <server-url>を指定してください。"));
+        "itoguruma configure|unconfigure codex|claude [--url <server-url>] [--proxy-path <path>] | register|agents|unregister|delete-agent-history|send|inbox|ack|history|inspect-change-request|transfer-change-request|hook|auth|project|version [options]\nBusiness commands connect to the running Itoguruma server. Configure Itoguruma:ServerUrl in the shared appsettings.json or pass --url <server-url>.",
+        "itoguruma configure|unconfigure codex|claude [--url <server-url>] [--proxy-path <path>] | register|agents|unregister|delete-agent-history|send|inbox|ack|history|inspect-change-request|transfer-change-request|hook|auth|project|version [options]\n業務コマンドは起動中のItogurumaサーバーへ接続します。共有appsettings.jsonにItoguruma:ServerUrlを設定するか、--url <server-url>を指定してください。"));
     return 0;
 }
 
