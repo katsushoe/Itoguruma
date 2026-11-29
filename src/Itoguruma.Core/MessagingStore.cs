@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Itoguruma.Core;
 
-public sealed class SqliteMessageStore(string databasePath, TimeProvider? timeProvider = null,
+public sealed partial class SqliteMessageStore(string databasePath, TimeProvider? timeProvider = null,
     ILogger<SqliteMessageStore>? logger = null) : IMessageStore
 {
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -133,6 +133,13 @@ public sealed class SqliteMessageStore(string databasePath, TimeProvider? timePr
             ALTER TABLE message_deliveries ADD COLUMN lease_owner_agent_id TEXT NULL;
             ALTER TABLE message_deliveries ADD COLUMN delivery_attempt_count INTEGER NOT NULL DEFAULT 0;
             PRAGMA user_version=9;
+            """, cancellationToken);
+            if (version < 10) await ApplyAsync(connection, (SqliteTransaction)transaction, """
+            CREATE TABLE change_request_responsibilities (
+              cr_key TEXT PRIMARY KEY, responsible_project TEXT NOT NULL, responsible_task TEXT NOT NULL,
+              pending_project TEXT NULL, pending_task TEXT NULL,
+              transfer_message_id TEXT NULL REFERENCES messages(message_id), updated_at TEXT NOT NULL);
+            PRAGMA user_version=10;
             """, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

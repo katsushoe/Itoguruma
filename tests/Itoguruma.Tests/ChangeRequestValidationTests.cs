@@ -8,13 +8,20 @@ public sealed class ChangeRequestValidationTests : IDisposable
 {
     private readonly string _directory = Path.Combine(
         Path.GetTempPath(), "itoguruma-cr-tests", Guid.NewGuid().ToString("N"));
+    // これらのテストはschema version 1を使うため、受理期限前の時刻で検証します。
+    private static readonly TimeProvider LegacyAcceptedTime = new FixedTimeProvider(new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 
     [Fact]
     public async Task SendMessage_WhenChangeRequestIsValid_DeliversAndCanFilter()
     {
         var path = CreateCr();
         var store = new SqliteMessageStore(Path.Combine(_directory, "messages.db"));
-        var service = new MessagingService(store, new ChangeRequestValidator(_directory));
+        var service = new MessagingService(store, new ChangeRequestValidator(_directory, LegacyAcceptedTime));
         await service.InitializeAsync();
         await service.RegisterAgentAsync("buckettie", "test");
         await service.RegisterAgentAsync("codex", "test");
@@ -35,7 +42,7 @@ public sealed class ChangeRequestValidationTests : IDisposable
     {
         var path = CreateCr();
         var store = new SqliteMessageStore(Path.Combine(_directory, "messages.db"));
-        var service = new MessagingService(store, new ChangeRequestValidator(_directory));
+        var service = new MessagingService(store, new ChangeRequestValidator(_directory, LegacyAcceptedTime));
         await service.InitializeAsync();
         await service.RegisterAgentAsync("buckettie", "test");
         await service.RegisterAgentAsync("codex", "test");
@@ -98,7 +105,7 @@ public sealed class ChangeRequestValidationTests : IDisposable
     public async Task InspectChangeRequest_WhenFileStatusChanged_ReportsMismatch()
     {
         var path = CreateCr();
-        var validator = new ChangeRequestValidator(_directory);
+        var validator = new ChangeRequestValidator(_directory, LegacyAcceptedTime);
         await File.WriteAllTextAsync(path, ValidCr.Replace("- 状態: 未着手", "- 状態: 対応中", StringComparison.Ordinal));
 
         var result = await validator.InspectAsync(Payload(path), requireStatusMatch: false);
@@ -113,7 +120,7 @@ public sealed class ChangeRequestValidationTests : IDisposable
         var path = CreateCr();
         var alias = CreateJunctionAlias(_directory);
         var aliasPath = Path.Combine(alias, "inbox", "Itoguruma", Path.GetFileName(path));
-        var validator = new ChangeRequestValidator(_directory);
+        var validator = new ChangeRequestValidator(_directory, LegacyAcceptedTime);
 
         var result = await validator.InspectAsync(Payload(aliasPath));
 
@@ -126,7 +133,7 @@ public sealed class ChangeRequestValidationTests : IDisposable
     {
         var path = CreateCr();
         var alias = CreateJunctionAlias(_directory);
-        var validator = new ChangeRequestValidator(alias);
+        var validator = new ChangeRequestValidator(alias, LegacyAcceptedTime);
 
         var result = await validator.InspectAsync(Payload(path));
 
@@ -144,7 +151,7 @@ public sealed class ChangeRequestValidationTests : IDisposable
         CreateJunction(link, outside);
         try
         {
-            var validator = new ChangeRequestValidator(_directory);
+            var validator = new ChangeRequestValidator(_directory, LegacyAcceptedTime);
 
             await Assert.ThrowsAsync<ArgumentException>(() =>
                 validator.InspectAsync(Payload(Path.Combine(link, "CR-test.md"))));
@@ -187,7 +194,7 @@ public sealed class ChangeRequestValidationTests : IDisposable
     private async Task<MessagingService> CreateServiceAsync()
     {
         var store = new SqliteMessageStore(Path.Combine(_directory, "messages.db"));
-        var service = new MessagingService(store, new ChangeRequestValidator(_directory));
+        var service = new MessagingService(store, new ChangeRequestValidator(_directory, LegacyAcceptedTime));
         await service.InitializeAsync();
         await service.RegisterAgentAsync("buckettie", "test");
         await service.RegisterAgentAsync("codex", "test");

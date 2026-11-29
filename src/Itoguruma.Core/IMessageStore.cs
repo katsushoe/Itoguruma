@@ -26,4 +26,13 @@ public interface IMessageStore
     Task<bool> DeleteProjectAsync(string projectId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Project>> ListProjectsAsync(CancellationToken cancellationToken = default);
     Task<Project?> GetProjectAsync(string projectId, CancellationToken cancellationToken = default);
+    /// <summary>CRの実行責任記録を返します。移管通知がACK済みかどうかも含めます。DBは更新しません。</summary>
+    Task<ChangeRequestResponsibility?> GetChangeRequestResponsibilityAsync(string crKey,
+        CancellationToken cancellationToken = default);
+    /// <summary>実行責任を未記録なら記録し、ACK済みの移管を確定したうえで現在の記録を返します。</summary>
+    Task<ChangeRequestResponsibility> ClaimChangeRequestResponsibilityAsync(string crKey, string projectId,
+        string taskId, CancellationToken cancellationToken = default);
+    /// <summary>記録が期待どおりの場合だけ移管を保留状態にします。成功した場合はtrueです。</summary>
+    Task<bool> BeginChangeRequestTransferAsync(string crKey, string fromProject, string fromTask,
+        string toProject, string toTask, string transferMessageId, CancellationToken cancellationToken = default);
 }

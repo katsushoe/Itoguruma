@@ -16,7 +16,8 @@
 | `itoguruma inbox` | `--agent`, `--consumer-agent` | `--limit`, `--lease-seconds`, `--thread`, `--message-type`, `--url` | サーバーから未処理メッセージをleaseして取得します。 |
 | `itoguruma ack` | `--agent`, `--consumer-agent`, `--message`, `--lease-id` | `--url` | サーバー上でlease済みメッセージをACKします。 |
 | `itoguruma history` | `--thread` | `--limit`, `--offset`, `--url` | 指定Threadのメッセージ履歴を作成日時の昇順で返します。 |
-| `itoguruma inspect-change-request` | `--payload-json` | `--url` | サーバー経由でCRファイルを再検証し、記録された状態との差異を返します。 |
+| `itoguruma inspect-change-request` | `--payload-json` | `--url` | サーバー経由でCRファイルを再検証し、記録された状態との差異と実行責任の状態を返します。 |
+| `itoguruma transfer-change-request` | `--from`, `--provider`, `--thread`, `--payload-json` | `--idempotency-key`, `--url` | CRファイルの更新後に、CRの実行責任Projectとタスクを移管します。新Projectが通知をACKした時点で確定します。 |
 | `itoguruma hook` | `--agent`または`--project-inbox`のどちらか一方、`--consumer-agent` | `--limit`, `--lease-seconds`, `--thread`, `--message-type`, `--url` | サーバー経由でHook入力を読み、InboxをHook出力へ追加します。`--project-inbox`は入力`cwd`のGitリポジトリに対応する登録Projectの受信箱を使います（[HOOKS.ja.md](HOOKS.ja.md)）。 |
 | `itoguruma auth status` | なし | なし | トークン値を表示せず、設定有無と診断用世代IDを表示します。 |
 | `itoguruma auth rotate` | なし | なし | 明示確認後に32バイトの暗号学的乱数でユーザー認証トークンをローテーションします。 |
@@ -91,7 +92,15 @@ ACK済みを含む履歴を古い順に返します。不明なThreadは`[]`で�
 
 構文：`itoguruma inspect-change-request --payload-json <json> [--url <url>]`。JSONは正規CR payloadとして有効で、パスは設定済みCR root配下の対象Project Inboxにある正本を指す必要があります。
 
-ファイルを再読込・検証し、現在の項目や状態とpayloadを比較します。CRを送信・編集する操作ではありません。成功するとパス、依頼元/依頼先、優先度、payload/ファイルの状態、一致結果を返します。例：`{"statusMatches":true,"payloadStatus":"未着手","fileStatus":"未着手"}`。payload・ファイル不正、状態差異、CR root未設定は構造化エラーです。payloadへ秘密情報を含めないでください。
+ファイルを再読込・検証し、現在の項目や状態とpayloadを比較します。CRを送信・編集する操作ではありません。成功するとパス、依頼元/依頼先、優先度、記録時と現在の状態、一致結果、`schemaVersion`、`responsibleProject`、`responsibleTask`、`responsibilityStatus`、`warnings`を返します。例：`{"statusMatches":true,"recordedStatus":"未着手","currentStatus":"未着手","schemaVersion":2,"responsibleProject":"itoguruma","responsibleTask":"itoguruma-cr-x-20261129","responsibilityStatus":"bound","warnings":null}`。schema version 2では実行責任タスクをHataoriで確認します（[CRの実行責任](#crの実行責任)を参照）。payload・ファイル不正、状態差異、実行責任のエラー、Hataoriへの接続不能、CR root未設定は構造化エラーです。payloadへ秘密情報を含めないでください。
+
+### `transfer-change-request`
+
+構文：`itoguruma transfer-change-request --from <agent-id> --provider <runtime> --thread <id> --payload-json <json> [--idempotency-key <key>] [--url <url>]`。
+
+先にCR正本ファイルの`実行責任Project`と`実行責任タスク`を、新しいProjectと、そのProjectのActiveなHataoriタスクへ書き換えます。そのうえで、更新後のファイルと一致するschema version 2のpayloadを渡します。サーバーは新しいタスクを確認し、旧Projectと新Projectの両方のProject Inboxへ`notification`を1件送り、移管を保留状態として記録します。移管は、新Projectがその通知を`ack`した時点で確定します。それまでは、そのCRの`change_request`送信はすべて`ITG_CR_TRANSFER_PENDING`で拒否されます。
+
+成功すると`{"messageId":"<通知のID>","crPath":"...","fromProject":"itoguruma","fromTask":"...","toProject":"moyai","toTask":"...","status":"pending_acknowledgement"}`を返します。エラー：`ITG_CR_TRANSFER_INVALID`（実行責任が未記録、またはCRファイルが現在のタスクのまま）、`ITG_CR_TRANSFER_PENDING`（別の移管が確認待ち）、後述のタスク関連エラー、`dependency/hataori`。
 
 ### `hook`
 
@@ -232,7 +241,8 @@ powershell -ExecutionPolicy Bypass -File .\Install-Itoguruma.ps1 [-Version <vers
 | `get_messages` | `agent_id`, `consumer_agent_id` | `limit`, `lease_seconds`, `thread_id`, `message_type` | 配送可能なメッセージをleaseし、取得Agentを記録して`lease_id`を返します。 |
 | `ack_message` | `agent_id`, `consumer_agent_id`, `message_id`, `lease_id` | なし | 取得Agentとlease IDが一致する配送だけをACKします。 |
 | `get_conversation_history` | `thread_id` | `limit`, `offset` | 指定Threadの既読・過去分を含む全メッセージ履歴を、作成日時の昇順で返します。該当Threadが存在しない場合は空配列を返します。 |
-| `inspect_change_request` | `payload_json` | なし | CRファイルを再検証し、payloadに記録された状態との不一致を返します。 |
+| `inspect_change_request` | `payload_json` | なし | CRファイルを再検証し、payloadに記録された状態との不一致と実行責任の状態を返します。 |
+| `transfer_change_request` | `sender_agent_id`, `provider`, `thread_id`, `payload_json` | `idempotency_key` | 旧・新の実行責任Projectへ通知し、新ProjectのACKで確定する移管を保留状態として記録します。 |
 | `get_hook_context` | `consumer_agent_id`、`agent_id`または`working_directory`のどちらか一方 | `hook_event_name`, `limit`, `lease_seconds`, `thread_id`, `message_type` | 取得Agent向けにメッセージをleaseし、CLI Hook互換のコンテキスト、解決した`agent_id`、停止状態を返します。`working_directory`はCLIの`--project-inbox`と同じ規則で受信箱を選びます。 |
 | `get_auth_status` | なし | なし | トークン値を表示せず、設定有無と診断用世代IDを返します。 |
 | `rotate_auth_token` | `confirmation=ROTATE` | なし | トークン値を返さずに更新します。実行後はサーバーとクライアントの再起動が必要です。 |
@@ -242,6 +252,30 @@ powershell -ExecutionPolicy Bypass -File .\Install-Itoguruma.ps1 [-Version <vers
 `provider`／`--provider`は送信ごとに必須で、`codex`、`claude-code`などの送信元実行環境を表します。小文字へ正規化され、ASCII英数字とハイフンだけを許可します。Itogurumaは指定値をメッセージへ保存し、Inbox、lease再配送、Hook、履歴、Viewerで同じ値を返します。認証済みクライアントが申告する配送メタデータであり、本人確認には使用しません。schema version 3以前から移行した既存メッセージは、過去値を推測せず`provider=unknown`として返します。
 
 `send_message`の宛先は、単一宛先なら`recipient`、複数宛先なら`recipients`を使います。`message_type`は`message`、`notification`、`system`、`change_request`のいずれかです。CRは通常メッセージへフォールバックせず、登録済みProjectを明示的な宛先に指定します。メッセージはそのProjectに設定された単一のProject Inbox Agentへ配送されます。
+
+### CRの実行責任
+
+設計判断の正本は[ADR 0009](docs/adr/0009-change-request-execution-responsibility.md)です。
+
+- payloadのschema version 2では、`responsible_project`（ItogurumaのProject ID）と`responsible_task`（HataoriのTask ID）が必須です。CRファイルには、一致する`- 実行責任Project: <project-id>`と`- 実行責任タスク: <task-id>`を記載します。
+- 送信前に、実行責任タスクをProject IDを`agentId`としてHataoriへ登録します。CRの状態が「未着手」「対応中」ならタスクは`Active`である必要があり、「完了」「分割済み」ならタスクが存在しProjectに属していれば受理します。CRの状態を「対応中」へ変えるのはタスクがActiveの間だけとし、`inspect_change_request`で確認します。
+- 最初に受理した`change_request`が、そのCRファイルの実行責任Projectとタスクを記録します。後から別のProjectまたはタスクを指定した`change_request`は重複として拒否します（`ITG_CR_RESPONSIBILITY_CONFLICT`）。担当を変える場合は`transfer_change_request`を使います。
+- CRに基づく変更を始めるのは実行責任Projectだけです。他のProjectは質問・検証・通知だけを行います。
+- schema version 1のpayload（2項目なし）は2026-12-31（日本時間）まで警告付きで受理し、2027-01-01 00:00（日本時間）から拒否します。
+- 検査結果の`responsibilityStatus`は、`not_required`（schema version 1）、`unbound`（未記録）、`bound`、`transfer_pending`、`conflict`のいずれかです。
+
+| エラーコード | 意味 |
+| :--- | :--- |
+| `ITG_CR_RESPONSIBILITY_REQUIRED` | schema version 2で実行責任の項目がない、または期限後にschema version 1を送った。 |
+| `ITG_CR_RESPONSIBLE_PROJECT_UNKNOWN` | `responsible_project`が登録済みで有効なProjectではない。 |
+| `ITG_CR_TASK_NOT_FOUND` | HataoriにそのIDのタスクがない。 |
+| `ITG_CR_TASK_NOT_ACTIVE` | CRが「未着手」「対応中」なのに、タスクがActiveではない。 |
+| `ITG_CR_TASK_OWNER_MISMATCH` | タスクの`agentId`が実行責任Projectではない。 |
+| `ITG_CR_RESPONSIBILITY_CONFLICT` | CRがすでに別のProjectまたはタスクに割り当てられている。 |
+| `ITG_CR_TRANSFER_PENDING` | 移管が新ProjectのACK待ち。 |
+| `ITG_CR_TRANSFER_INVALID` | 移管する内容がない、またはCRファイルが更新されていない。 |
+
+これらのカテゴリは`validation/change_request_responsibility`です。Hataoriへ問い合わせできない場合は、カテゴリ`dependency/hataori`のエラー`hataori_unavailable`となり、何も配送しません。
 
 CLIの業務コマンドは、共有`config/appsettings.json`の`Itoguruma:ServerUrl`、環境変数`Itoguruma__ServerUrl`、または`--url <server-url>`で指定した稼働中サーバーへ接続します。接続にはWindows資格情報マネージャーのトークンを使い、サーバーを利用できない場合は非0終了コードでエラーを返します。DBを直接開く`--db`はサポートしません。
 
@@ -325,7 +359,11 @@ MCP呼び出しは`{ "data": ... }`のwrapperを返します。エラーは`isEr
 
 ### `inspect_change_request`
 
-入力：`payload_json`。正規CR payloadと正本ファイル、現在状態を読取専用で再検証します。パス、依頼元/依頼先、優先度、payload/ファイル状態、一致結果を返します。payload/ファイル不正や状態差異は`validation/change_request`、CR root未設定は`configuration/change_request`です。ファイルの編集・配送・修復はしません。不正CRを通常Messageへ置き換えないでください。
+入力：`payload_json`。正規CR payloadと正本ファイル、現在状態を読取専用で再検証します。パス、依頼元/依頼先、優先度、記録時と現在の状態、一致結果、`schemaVersion`、実行責任Projectとタスク、`responsibilityStatus`、`warnings`を返します。payload/ファイル不正や状態差異は`validation/change_request`、実行責任のエラーは`validation/change_request_responsibility`、Hataoriへの接続不能は`dependency/hataori`、CR root未設定は`configuration/change_request`です。ファイルの編集・配送・修復はしません。不正CRを通常Messageへ置き換えないでください。
+
+### `transfer_change_request`
+
+入力：`sender_agent_id`、`provider`、`thread_id`、`payload_json`。任意：`idempotency_key`。先にCRファイルを新しい実行責任Projectとタスクへ更新します。新しいタスクをHataoriで確認し、両ProjectのInboxへ`notification`（payloadの`kind=change_request_transfer`）を送り、`{ "messageId":..., "crPath":..., "fromProject":..., "fromTask":..., "toProject":..., "toTask":..., "status":"pending_acknowledgement" }`を返します。移管は新Projectが通知をACKした時点で確定します。エラーは[CRの実行責任](#crの実行責任)を参照してください。
 
 ### `get_hook_context`
 

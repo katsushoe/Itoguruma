@@ -16,7 +16,8 @@ This document is the canonical command and MCP tool reference. Business commands
 | `itoguruma inbox` | `--agent`, `--consumer-agent` | `--limit`, `--lease-seconds`, `--thread`, `--message-type`, `--url` | Leases deliverable messages through the server. |
 | `itoguruma ack` | `--agent`, `--consumer-agent`, `--message`, `--lease-id` | `--url` | Acknowledges a leased delivery through the server. |
 | `itoguruma history` | `--thread` | `--limit`, `--offset`, `--url` | Returns the conversation history oldest first. |
-| `itoguruma inspect-change-request` | `--payload-json` | `--url` | Revalidates a CR file and reports state differences through the server. |
+| `itoguruma inspect-change-request` | `--payload-json` | `--url` | Revalidates a CR file and reports state differences and the responsibility state through the server. |
+| `itoguruma transfer-change-request` | `--from`, `--provider`, `--thread`, `--payload-json` | `--idempotency-key`, `--url` | Transfers a CR's responsible project and task after the CR file was updated; completes when the new project acknowledges the notification. |
 | `itoguruma hook` | Exactly one of `--agent` or `--project-inbox`, and `--consumer-agent` | `--limit`, `--lease-seconds`, `--thread`, `--message-type`, `--url` | Converts inbox messages to lifecycle-hook output through the server. `--project-inbox` uses the inbox of the registered project for the Git repository of the input `cwd` (see [HOOKS.md](HOOKS.md)). |
 | `itoguruma auth status` | None | None | Reports credential presence and its diagnostic generation ID without revealing the token. |
 | `itoguruma auth rotate` | Confirmation | None | Replaces the user token with 32 random bytes. |
@@ -90,7 +91,15 @@ Returns message records ordered oldest first, including acknowledged messages. U
 
 Syntax: `itoguruma inspect-change-request --payload-json <json> [--url <url>]`. The JSON must be a valid formal change-request payload whose file path points to the canonical CR file beneath the configured target-project inbox.
 
-This operation re-reads and validates the file and compares its current fields/status with the payload; it does not send or edit the CR. Success returns the path, source/target project, priority, payload/file status, and whether they match. Example: `{"statusMatches":true,"payloadStatus":"未着手","fileStatus":"未着手"}`. Malformed payload, missing/invalid file, state drift, or an unconfigured CR root returns a structured error. Do not put secrets in the payload.
+This operation re-reads and validates the file and compares its current fields/status with the payload; it does not send or edit the CR. Success returns the path, source/target project, priority, recorded and current status, whether they match, `schemaVersion`, `responsibleProject`, `responsibleTask`, `responsibilityStatus`, and `warnings`. Example: `{"statusMatches":true,"recordedStatus":"未着手","currentStatus":"未着手","schemaVersion":2,"responsibleProject":"itoguruma","responsibleTask":"itoguruma-cr-x-20261129","responsibilityStatus":"bound","warnings":null}`. For schema version 2 the responsible task is verified in Hataori (see [Change request responsibility](#change-request-responsibility)). Malformed payload, missing/invalid file, state drift, a responsibility error, unavailable Hataori, or an unconfigured CR root returns a structured error. Do not put secrets in the payload.
+
+### `transfer-change-request`
+
+Syntax: `itoguruma transfer-change-request --from <agent-id> --provider <runtime> --thread <id> --payload-json <json> [--idempotency-key <key>] [--url <url>]`.
+
+First edit the canonical CR file so that `実行責任Project` and `実行責任タスク` name the new project and its Active Hataori task, then pass a schema version 2 payload that matches the updated file. The server verifies the new task, sends one `notification` to both the previous and the new project inbox, and records the transfer as pending. The transfer completes only after the new project acknowledges that notification with `ack`; until then every `change_request` send for the CR is rejected with `ITG_CR_TRANSFER_PENDING`.
+
+Success returns `{"messageId":"<notification-id>","crPath":"...","fromProject":"itoguruma","fromTask":"...","toProject":"moyai","toTask":"...","status":"pending_acknowledgement"}`. Errors: `ITG_CR_TRANSFER_INVALID` (no recorded responsibility, or the CR file still names the current task), `ITG_CR_TRANSFER_PENDING` (another transfer is waiting), the task errors listed below, and `dependency/hataori`.
 
 ### `hook`
 
@@ -221,7 +230,8 @@ Restart the client after configuration. Codex may ask you to review and trust ne
 | `get_messages` | `agent_id`, `consumer_agent_id` | Leases matching pending or expired deliveries, records the consumer, and returns a per-lease `lease_id`. |
 | `ack_message` | `agent_id`, `consumer_agent_id`, `message_id`, `lease_id` | Acknowledges only the delivery leased by the matching consumer and lease ID. |
 | `get_conversation_history` | `thread_id` | Returns the thread oldest first, including acknowledged messages; an unknown thread returns an empty array. |
-| `inspect_change_request` | `payload_json` | Revalidates the CR file and reports payload/file state differences. |
+| `inspect_change_request` | `payload_json` | Revalidates the CR file and reports payload/file state differences and the responsibility state. |
+| `transfer_change_request` | `sender_agent_id`, `provider`, `thread_id`, `payload_json` | Notifies the previous and new responsible projects and records a pending transfer that completes when the new project acknowledges the notification. |
 | `get_hook_context` | `consumer_agent_id` and exactly one of `agent_id` or `working_directory` | Leases messages for the consumer and returns CLI-hook-compatible context, the resolved `agent_id`, and stop state. `working_directory` selects the inbox by the same rule as CLI `--project-inbox`. |
 | `get_auth_status` | None | Reports credential presence and its diagnostic generation ID without revealing the token. |
 | `rotate_auth_token` | `confirmation=ROTATE` | Replaces the user token without returning its value; server and clients must be restarted. |
@@ -233,6 +243,30 @@ Project management MCP tools mirror the CLI registry operations. CLI mutations r
 `provider`/`--provider` is required on every send and identifies the sender runtime, such as `codex` or `claude-code`. It is normalized to lowercase and must contain only ASCII letters, digits, and hyphens. Itoguruma stores the supplied value with the message and returns it through inbox leasing, redelivery, hooks, history, and Viewer. It is routing metadata supplied by an authenticated client, not proof of identity. Messages migrated from schema version 3 or earlier return `provider=unknown` without guessing a historical value.
 
 `message_type` accepts `message`, `notification`, `system`, or `change_request`. A change request requires a registered Project as its explicit recipient, a valid payload, and an existing Markdown file under `inbox/<target_project>/` in the configured CR root. The message is delivered to the single Project Inbox Agent configured for that Project.
+
+### Change request responsibility
+
+The design decision is recorded in [ADR 0009](docs/adr/0009-change-request-execution-responsibility.md).
+
+- Payload schema version 2 adds the required `responsible_project` (an Itoguruma Project ID) and `responsible_task` (a Hataori Task ID). The CR file must contain the matching fields `- 実行責任Project: <project-id>` and `- 実行責任タスク: <task-id>`.
+- Register the responsible task in Hataori before sending, with the Project ID as `agentId`. For a CR whose status is `未着手` or `対応中`, the task must be `Active`; for `完了` or `分割済み`, it must exist and belong to the project. Change the CR status to `対応中` only while the task is Active, and run `inspect_change_request` to confirm.
+- The first accepted `change_request` records the responsible project and task for the CR file. A later `change_request` that names a different project or task is rejected as a duplicate (`ITG_CR_RESPONSIBILITY_CONFLICT`); use `transfer_change_request` instead.
+- Only the responsible project starts changes for the CR. Other projects may ask questions, verify, and send notifications.
+- Schema version 1 payloads (without the two fields) are accepted until 2026-12-31 (JST) with a warning, and rejected from 2027-01-01 00:00 JST.
+- `responsibilityStatus` in the inspection result is `not_required` (schema version 1), `unbound` (not yet recorded), `bound`, `transfer_pending`, or `conflict`.
+
+| Error code | Meaning |
+| :--- | :--- |
+| `ITG_CR_RESPONSIBILITY_REQUIRED` | Schema version 2 lacks a responsibility field, or schema version 1 was sent after the cutoff. |
+| `ITG_CR_RESPONSIBLE_PROJECT_UNKNOWN` | `responsible_project` is not a registered, enabled project. |
+| `ITG_CR_TASK_NOT_FOUND` | Hataori has no task with that ID. |
+| `ITG_CR_TASK_NOT_ACTIVE` | The CR is `未着手` or `対応中` but the task is not Active. |
+| `ITG_CR_TASK_OWNER_MISMATCH` | The task's `agentId` is not the responsible project. |
+| `ITG_CR_RESPONSIBILITY_CONFLICT` | The CR is already assigned to another project or task. |
+| `ITG_CR_TRANSFER_PENDING` | A transfer is waiting for the new project's acknowledgement. |
+| `ITG_CR_TRANSFER_INVALID` | The transfer has nothing to transfer, or the CR file was not updated. |
+
+These errors use the category `validation/change_request_responsibility`. When Hataori cannot be queried, the error is `hataori_unavailable` with the category `dependency/hataori`; nothing is delivered.
 
 Before runtime registration, use `register_project_inbox` for initial setup or `list_projects` for an existing parent, then pass the canonical ID as `project_id`. `metadata_json.projectId` is not an integrity source.
 
@@ -314,7 +348,11 @@ Input: `thread_id`; optional `limit` (default 100, valid 1–500), `offset` (def
 
 ### `inspect_change_request`
 
-Input: `payload_json`. Read-only revalidation of a formal CR payload against its canonical file and current status. Returns path, source/target, priority, payload/file status, and match result. Invalid payload/file or status drift returns `validation/change_request`; missing CR root returns `configuration/change_request`. It does not edit, deliver, or repair the CR. Never downgrade an invalid CR to a normal message.
+Input: `payload_json`. Read-only revalidation of a formal CR payload against its canonical file and current status. Returns path, source/target, priority, recorded/current status, match result, `schemaVersion`, responsible project and task, `responsibilityStatus`, and `warnings`. Invalid payload/file or status drift returns `validation/change_request`; responsibility errors return `validation/change_request_responsibility`; an unavailable Hataori returns `dependency/hataori`; missing CR root returns `configuration/change_request`. It does not edit, deliver, or repair the CR. Never downgrade an invalid CR to a normal message.
+
+### `transfer_change_request`
+
+Inputs: `sender_agent_id`, `provider`, `thread_id`, `payload_json`; optional `idempotency_key`. Update the CR file to the new responsible project and task first. Verifies the new task in Hataori, sends a `notification` (payload `kind=change_request_transfer`) to both project inboxes, and returns `{ "messageId":..., "crPath":..., "fromProject":..., "fromTask":..., "toProject":..., "toTask":..., "status":"pending_acknowledgement" }`. The transfer completes when the new project acknowledges the notification. Errors are listed under [Change request responsibility](#change-request-responsibility).
 
 ### `get_hook_context`
 

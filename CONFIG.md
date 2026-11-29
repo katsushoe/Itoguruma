@@ -58,6 +58,7 @@ The group is stored in the Server's `appsettings.json`. The packaged defaults ar
 | [`DatabasePath`](#itoguruma-databasepath) | No | Nullable path string | `null` | Server uses `%LOCALAPPDATA%\Itoguruma\messages.db`. |
 | [`AuthenticationToken`](#itoguruma-authenticationtoken) | No | Unsupported placeholder | `null` | Ignored; authentication still requires Windows Credential Manager. |
 | [`CrRoot`](#itoguruma-crroot) | No | Nullable directory path | `null` | Formal change-request delivery is unavailable. |
+| [`HataoriMcpUrl`](#itoguruma-hataorimcpurl) | No | Nullable HTTP loopback URL | `http://127.0.0.1:45440/mcp` | Schema version 2 change requests are rejected with `dependency/hataori`. |
 
 <a id="itoguruma-language"></a>
 ### `Itoguruma:Language`
@@ -115,6 +116,17 @@ The group is stored in the Server's `appsettings.json`. The packaged defaults ar
 - Constraints: each requested file must exist below `inbox/<target_project>/` under this root and pass the canonical change-request validation rules. Symbolic links and junctions in both this root and the requested `cr_path` are resolved to their final targets before the comparison, so a junction alias and its real path are interchangeable (for example `F:\Workspace\Projects\CRs` as a junction to `E:\Workspace\Projects\CRs`). A link that resolves outside `inbox/<target_project>/` under the real root is rejected. `inspect_change_request` reports the path as requested.
 - Environment override: use the standard .NET key `Itoguruma__CrRoot`. The legacy-looking `ITOGURUMA_CR_ROOT` name is not read by the current runtime.
 - Example: `"CrRoot": "E:\\Workspace\\Projects\\CRs"` (replace with the shared root available to the Server process; prefer the real path over a junction alias).
+
+<a id="itoguruma-hataorimcpurl"></a>
+### `Itoguruma:HataoriMcpUrl`
+
+- Purpose: the Hataori MCP endpoint that the Server asks (`task_get`) to verify the responsible task of a schema version 2 change request. See [ADR 0009](docs/adr/0009-change-request-execution-responsibility.md).
+- Type: nullable absolute HTTP URL whose host is a loopback address.
+- Default and omission: the packaged template has `http://127.0.0.1:45440/mcp`. When the key is `null` or empty, schema version 2 change requests are rejected with `hataori_unavailable`; schema version 1 change requests are not affected.
+- Constraints: a non-HTTP or non-loopback URL stops Server startup. Only the task ID is sent; the request times out after 10 seconds and the change request is then rejected.
+- Upgrade: the installer keeps an existing value and adds this key with the packaged default when it is missing. Change it only when Hataori listens on another port, then restart the Server.
+- Environment override: `Itoguruma__HataoriMcpUrl`.
+- Example: `"HataoriMcpUrl": "http://127.0.0.1:45440/mcp"`.
 
 ## Logging Settings
 
@@ -331,7 +343,8 @@ Minimal Server configuration (the token remains in Windows Credential Manager):
     "SingleInstanceWaitSeconds": 5,
     "DatabasePath": "C:\\Itoguruma\\data\\messages.db",
     "AuthenticationToken": null,
-    "CrRoot": null
+    "CrRoot": null,
+    "HataoriMcpUrl": "http://127.0.0.1:45440/mcp"
   },
   "Logging": {
     "LogLevel": {
