@@ -10,7 +10,6 @@ namespace Itoguruma.Viewer;
 internal sealed class ReleaseUpdater(HttpClient? httpClient = null)
 {
     private const string Repository = "katsushoe/Itoguruma";
-    private const long MaximumInstallerBytes = 250L * 1024 * 1024;
     private static readonly HttpClient SharedHttpClient = CreateHttpClient();
     private readonly HttpClient _httpClient = httpClient ?? SharedHttpClient;
 
@@ -43,7 +42,8 @@ internal sealed class ReleaseUpdater(HttpClient? httpClient = null)
             using (var installerResponse = await _httpClient.GetAsync(msiUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
             {
                 installerResponse.EnsureSuccessStatusCode();
-                if (installerResponse.Content.Headers.ContentLength is > MaximumInstallerBytes)
+                if (installerResponse.Content.Headers.ContentLength is { } contentLength
+                    && !UpdateDownloadPolicy.IsWithinLimit(contentLength))
                     throw new InvalidDataException("The installer exceeds the allowed download size.");
                 await using var downloadStream = await installerResponse.Content.ReadAsStreamAsync(cancellationToken);
                 await using var installerFile = File.Create(installerPath);
@@ -54,7 +54,7 @@ internal sealed class ReleaseUpdater(HttpClient? httpClient = null)
                     var read = await downloadStream.ReadAsync(buffer, cancellationToken);
                     if (read == 0) break;
                     totalBytes += read;
-                    if (totalBytes > MaximumInstallerBytes)
+                    if (!UpdateDownloadPolicy.IsWithinLimit(totalBytes))
                         throw new InvalidDataException("The installer exceeds the allowed download size.");
                     await installerFile.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                 }

@@ -18,5 +18,6 @@
     <Compile Include="../../src/Itoguruma.StopClaude/ProcessInfo.cs" Link="StopClaude/ProcessInfo.cs" />
     <Compile Include="../../src/Itoguruma.Viewer/ViewerSettings.cs" Link="Viewer/ViewerSettings.cs" />
     <Compile Include="../../src/Itoguruma.Viewer/ServerController.cs" Link="Viewer/ServerController.cs" />
+    <Compile Include="../../src/Itoguruma.Viewer/UpdateDownloadPolicy.cs" Link="Viewer/UpdateDownloadPolicy.cs" />
   </ItemGroup>
 </Project>
