@@ -1145,7 +1145,10 @@ public sealed class ProcessIntegrationTests : IDisposable
         var taskStart = installer.IndexOf("Start-ScheduledTask -TaskName $taskName", StringComparison.Ordinal);
         var fallbackStart = installer.IndexOf("$serverProcess = Start-Process", StringComparison.Ordinal);
         Assert.True(taskStart >= 0 && taskStart < fallbackStart);
-        Assert.Contains("$serverReady = Wait-ServerHealth -Attempts 60", installer, StringComparison.Ordinal);
+        Assert.Contains("$serverReady = Wait-ServerHealth -Attempts 240", installer, StringComparison.Ordinal);
+        // The default task priority 7 runs the server below normal priority and delays its first response.
+        Assert.Contains("New-ScheduledTaskSettingsSet `\n        -Priority 4 `",
+            installer.ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.Contains("Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue\n        Get-Process -Name \"Itoguruma.Server\"",
             installer.ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.Contains("-FilePath $serverPath", installer, StringComparison.Ordinal);
