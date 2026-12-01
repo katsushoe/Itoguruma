@@ -15,6 +15,8 @@ internal sealed class ReleaseUpdater(HttpClient? httpClient = null)
 
     public async Task<bool> InstallUpdateIfAvailableAsync(CancellationToken cancellationToken = default)
     {
+        // A successful update leaves its download behind because msiexec still uses it when the Viewer exits.
+        UpdateDownloadCleanup.DeleteStaleDirectories(Path.GetTempPath());
         using var response = await _httpClient.GetAsync(
             $"https://api.github.com/repos/{Repository}/releases/latest", cancellationToken);
         response.EnsureSuccessStatusCode();
@@ -34,7 +36,7 @@ internal sealed class ReleaseUpdater(HttpClient? httpClient = null)
         var sumsUrl = FindAsset(assets, "SHA256SUMS.txt");
         if (msiUrl is null || sumsUrl is null) throw new InvalidDataException("The release is missing its installer or checksum file.");
 
-        var temporaryDirectory = Path.Combine(Path.GetTempPath(), "itoguruma-update-" + Guid.NewGuid().ToString("N"));
+        var temporaryDirectory = Path.Combine(Path.GetTempPath(), UpdateDownloadCleanup.DirectoryPrefix + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporaryDirectory);
         try
         {

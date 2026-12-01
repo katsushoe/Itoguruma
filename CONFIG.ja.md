@@ -22,7 +22,7 @@
 
 ## ファイルの生成
 
-インストーラーはServer同梱の`appsettings.json`テンプレートに既存の設定を合成して設定先へ書き込み、既存の設定にない場合だけ`Language`、`ServerUrl`、`DatabasePath`を設定します（[`-ConfigDirectory`](#config-directory)参照）。Bearerトークンは含めません。Serverを直接起動するときは`--config-dir <directory>`と`--log-dir <directory>`を指定できます。省略時は実行ファイルのディレクトリとその`logs`サブディレクトリです。インストール済みタスクは両方を明示指定します。インストーラーはインストール後のServerをこのタスクから起動します。MSIのインストール処理から直接起動したServerは、同じユーザーでも一部のドライブのパス（別ボリュームへのジャンクション配下のCRファイルなど）を参照できないためです。タスクからの起動が正常にならない場合だけServerを直接起動し、警告を出します。この場合、次回のサインインでタスクから起動し直されるまで、一部のパスを参照できないことがあります。
+インストーラーはServer同梱の`appsettings.json`テンプレートに既存の設定を合成して設定先へ書き込み、既存の設定にない場合だけ`Language`、`ServerUrl`、`DatabasePath`を設定します（[`-ConfigDirectory`](#config-directory)参照）。Bearerトークンは含めません。Serverを直接起動するときは`--config-dir <directory>`と`--log-dir <directory>`を指定できます。省略時は実行ファイルのディレクトリとその`logs`サブディレクトリです。インストール済みタスクは両方を明示指定します。インストーラーはインストール後のServerをこのタスクから起動します。MSIのインストール処理から直接起動したServerは、同じユーザーでも一部のドライブのパス（別ボリュームへのジャンクション配下のCRファイルなど）を参照できないためです。タスクからの起動が正常にならない場合だけServerを直接起動し、警告を出します。この場合、次回のサインインでタスクから起動し直されるまで、一部のパスを参照できないことがあります。タスクは優先度4（通常の優先度）で登録します。タスクの既定の優先度7ではServerが通常より低い優先度で動き、最初の応答までに数分かかることがあったためです。
 
 Codex/Claude Codeの設定は`itoguruma configure codex|claude`が生成します。ローカルProxyのパス、MCPエンドポイント、Hookコマンドを含み、資格情報は含みません。他のPCから設定をコピーする場合は実行ファイルのパスを確認してください。
 
@@ -40,7 +40,7 @@ Codex/Claude Codeの設定は`itoguruma configure codex|claude`が生成しま�
 
 インストーラーはViewerをタスクトレイで起動します。Viewerは閉じるボタンまたは最小化操作で画面を隠し、トレイアイコンをダブルクリックすると再表示します。右クリックメニューから設定、更新確認、MCPサーバー、終了を選べます。MCPサーバーのサブメニューは、`Itoguruma:ServerUrl`の`/health`への応答からサーバーの状態（稼働中と版、応答なし、エラー、停止中）を、サブメニューと状態行の両方にLED画像付きで表示し（稼働中は緑、応答なしは黄＝プロセスはあるが`/health`が応答しない、エラーは赤＝`/health`がHTTPエラーまたは`ok`以外の状態を返した場合やメニューからの起動・停止が完了しなかった場合、停止中と未確認は灰）、「状態を確認」「起動」「停止」を提供します。タスクトレイのアイコンにも、右下の丸いランプで同じ状態を同じ色で表示し、マウスを重ねると状態の文字を表示します。Viewerは起動時と10秒ごとに状態を確認し、最初の確認までランプは表示しません。「起動」はインストーラーが登録したタスク`ItogurumaServer`を実行し、タスクがない場合は`bin\server\Itoguruma.Server.exe`を直接起動します。「停止」は確認後にタスクを終了し、このインストール先のサーバープロセスが残っていれば終了させます。停止中は、Itogurumaを使うCodexとClaude Codeのすべてのセッションが、再び起動するまで切断されます。既定では自動更新とWindowsサインイン時の起動が有効です。スタートアップは現在のWindowsユーザーの`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`に登録します。Viewer設定はユーザー単位のJSONで、Serverの`appsettings.json`とは別です。
 
-自動更新は起動時にGitHubの最新正式Releaseを確認します。現在版より新しい場合は対応するx64 MSIと`SHA256SUMS.txt`を一時フォルダーへダウンロードし、SHA-256が一致した場合だけWindows Installerを起動します。Release確認、ダウンロードまたは検証に失敗した場合も、現在のItogurumaは使用できます。更新を適用するとServerが再起動されます。
+自動更新は起動時にGitHubの最新正式Releaseを確認します。現在版より新しい場合は対応するx64 MSIと`SHA256SUMS.txt`を一時フォルダーへダウンロードし、SHA-256が一致した場合だけWindows Installerを起動します。Release確認、ダウンロードまたは検証に失敗した場合も、現在のItogurumaは使用できます。更新を適用するとServerが再起動されます。Windows Installerは導入中にダウンロードしたMSIを開いたままにするため、Viewerは次の更新確認の開始時に、残ったダウンロード用フォルダー（一時フォルダー内の`itoguruma-update-*`）を削除します。
 
 ServerとCLIが受け付けるのはHTTPのloopback接続先だけです。Serverの`ServerUrl`はパスを含まないorigin、CLIの`--url`はoriginまたは`/mcp`エンドポイントです。CLIは`/mcp`へ正規化します。リモートホスト、HTTPS、クエリ、フラグメントは使用できません。
 

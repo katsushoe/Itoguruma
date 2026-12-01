@@ -441,7 +441,10 @@ try {
     $taskAction = New-ScheduledTaskAction -Execute $serverPath -Argument $taskArguments -WorkingDirectory (Split-Path $serverPath)
     $taskTrigger = New-ScheduledTaskTrigger -AtLogOn -User $taskUser
     $taskPrincipal = New-ScheduledTaskPrincipal -UserId $taskUser -LogonType Interactive -RunLevel Limited
+    # Priority 4 runs the server at normal CPU and I/O priority. The default task priority 7 runs it below
+    # normal, which delayed the first /health response by up to three minutes after sign-in or an upgrade.
     $taskSettings = New-ScheduledTaskSettingsSet `
+        -Priority 4 `
         -MultipleInstances IgnoreNew `
         -RestartCount 3 `
         -RestartInterval (New-TimeSpan -Minutes 1) `
@@ -473,7 +476,7 @@ try {
     # though it runs as the same user; the task starts it in the normal sign-in context.
     $serverProcess = $null
     Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-    $serverReady = Wait-ServerHealth -Attempts 60
+    $serverReady = Wait-ServerHealth -Attempts 240
     if ($serverReady) {
         $serverProcess = Get-Process -Name "Itoguruma.Server" -ErrorAction SilentlyContinue |
             Where-Object { $_.Path -ieq $serverPath } | Select-Object -First 1
