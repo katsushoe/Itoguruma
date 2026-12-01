@@ -22,6 +22,12 @@ public sealed class MainForm : Form
     private readonly ToolStripMenuItem _serverStopItem = new();
     private bool _serverOperationRunning;
     private readonly StatusLed _statusLed = new();
+    private readonly TrayIcons _trayIcons = new();
+    private readonly System.Windows.Forms.Timer _serverStatusTimer = new() { Interval = 10000 };
+    private bool _serverStatusRefreshing;
+    private bool _serverStatusNotifyPending;
+    // NotifyIcon.Textは127文字を超えると例外になります。
+    private const int MaximumTrayTextLength = 127;
     private readonly TextBox _databasePath = new()
     {
         Dock = DockStyle.Fill,
@@ -81,8 +87,9 @@ public sealed class MainForm : Form
         ConfigureGrid();
         Controls.Add(BuildLayout());
         ConfigureTray();
-        _notifyIcon.Icon = icon;
         _notifyIcon.Visible = true;
+        _serverStatusTimer.Tick += async (_, _) => await RefreshServerStatusAsync(notify: false);
+        _serverStatusTimer.Start();
 
         _timer.Interval = 2000;
         _timer.Tick += async (_, _) => await RefreshAsync();
@@ -96,6 +103,7 @@ public sealed class MainForm : Form
                 _details.Text = ex.Message;
             }
             if (_startHidden) Hide();
+            await RefreshServerStatusAsync(notify: false);
             await RefreshAsync();
             if (_settings.AutoUpdate) _ = CheckForUpdatesAsync(showNoUpdate: false);
         };
@@ -114,9 +122,12 @@ public sealed class MainForm : Form
         FormClosed += (_, _) =>
         {
             _timer.Stop();
+            _serverStatusTimer.Stop();
+            _serverStatusTimer.Dispose();
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
             _statusLed.Dispose();
+            _trayIcons.Dispose();
         };
         _messages.SelectionChanged += (_, _) => ShowSelectedMessage();
         _messages.CellDoubleClick += ShowMessageDetails;
@@ -185,16 +196,24 @@ public sealed class MainForm : Form
         menu.Items.Add(_serverMenu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(L("Exit", "終了"), null, (_, _) => ExitApplication());
-        _notifyIcon.Text = "Itoguruma";
         _notifyIcon.ContextMenuStrip = menu;
         _notifyIcon.DoubleClick += (_, _) => ShowWindow();
     }
 
     private async Task RefreshServerStatusAsync(bool notify)
     {
+        // 定期確認とメニュー操作が重なったときは、実行中の確認に任せます。
+        // 利用者が「状態を確認」を選んだ場合は、その確認の結果で通知します。
+        if (notify) _serverStatusNotifyPending = true;
+        if (_serverOperationRunning || _serverStatusRefreshing) return;
+        _serverStatusRefreshing = true;
+        ServerStatus status;
+        try { status = await _serverController.GetStatusAsync(); }
+        finally { _serverStatusRefreshing = false; }
         if (_serverOperationRunning) return;
-        var status = await _serverController.GetStatusAsync();
         ShowServerStatus(status);
+        notify = _serverStatusNotifyPending;
+        _serverStatusNotifyPending = false;
         if (notify)
             _notifyIcon.ShowBalloonTip(3000, "Itoguruma", DescribeServerStatus(status),
                 status.State == ServerState.Running ? ToolTipIcon.Info : ToolTipIcon.Warning);
@@ -237,6 +256,9 @@ public sealed class MainForm : Form
     {
         _serverStatusItem.Text = status is null ? L("Status: unknown", "状態: 未確認") : DescribeServerStatus(status);
         _serverStatusItem.Image = _serverMenu.Image = _statusLed.For(status);
+        _notifyIcon.Icon = _trayIcons.For(status);
+        var trayText = status is null ? "Itoguruma" : "Itoguruma - " + DescribeServerStatus(status);
+        _notifyIcon.Text = trayText.Length > MaximumTrayTextLength ? trayText[..MaximumTrayTextLength] : trayText;
         _serverStartItem.Enabled = status?.State != ServerState.Running;
         _serverStopItem.Enabled = status?.State != ServerState.Stopped;
     }
