@@ -5,10 +5,19 @@ namespace Itoguruma.Viewer;
 /// <summary>メニュー項目に付ける、MCPサーバー状態のLED画像を描画・保持します。</summary>
 internal sealed class StatusLed : IDisposable
 {
-    private readonly Bitmap _running = Draw(Color.FromArgb(40, 190, 70));
-    private readonly Bitmap _notResponding = Draw(Color.FromArgb(240, 170, 30));
-    private readonly Bitmap _error = Draw(Color.FromArgb(215, 50, 45));
-    private readonly Bitmap _stopped = Draw(Color.FromArgb(150, 150, 150));
+    private readonly Bitmap _running = Draw(ColorFor(ServerState.Running));
+    private readonly Bitmap _notResponding = Draw(ColorFor(ServerState.NotResponding));
+    private readonly Bitmap _error = Draw(ColorFor(ServerState.Error));
+    private readonly Bitmap _stopped = Draw(ColorFor(ServerState.Stopped));
+
+    /// <summary>状態の表示色です。稼働中は緑、応答なしは黄、エラーは赤、停止中は灰です。トレイアイコンのランプと共有します。</summary>
+    internal static Color ColorFor(ServerState state) => state switch
+    {
+        ServerState.Running => Color.FromArgb(40, 190, 70),
+        ServerState.NotResponding => Color.FromArgb(240, 170, 30),
+        ServerState.Error => Color.FromArgb(215, 50, 45),
+        _ => Color.FromArgb(150, 150, 150)
+    };
 
     /// <summary>
     /// 状態に対応する画像を返します。稼働中は緑、応答なしは黄、エラーは赤、停止中と未確認（null）は灰です。
