@@ -18,7 +18,7 @@ This document is the canonical command and MCP tool reference. Business commands
 | `itoguruma history` | `--thread` | `--limit`, `--offset`, `--url` | Returns the conversation history oldest first. |
 | `itoguruma inspect-change-request` | `--payload-json` | `--url` | Revalidates a CR file and reports state differences and the responsibility state through the server. |
 | `itoguruma transfer-change-request` | `--from`, `--provider`, `--thread`, `--payload-json` | `--idempotency-key`, `--url` | Transfers a CR's responsible project and task after the CR file was updated; completes when the new project acknowledges the notification. |
-| `itoguruma hook` | Exactly one of `--agent` or `--project-inbox`, and `--consumer-agent` | `--limit`, `--lease-seconds`, `--thread`, `--message-type`, `--url` | Converts inbox messages to lifecycle-hook output through the server. `--project-inbox` uses the inbox of the registered project for the Git repository of the input `cwd` (see [HOOKS.md](HOOKS.md)). |
+| `itoguruma hook` | Exactly one of `--agent` or `--project-inbox`, and `--consumer-agent` | `--limit`, `--lease-seconds`, `--thread`, `--message-type`, `--url` | Converts inbox messages to lifecycle-hook output through the server. `--project-inbox` uses the inbox of the registered project for the Git repository of the input `cwd`, or for `cwd` itself when it is outside a Git repository and contains `AGENTS.md` or `CLAUDE.md` (see [HOOKS.md](HOOKS.md)). |
 | `itoguruma auth status` | None | None | Reports credential presence and its diagnostic generation ID without revealing the token. |
 | `itoguruma auth rotate` | Confirmation | None | Replaces the user token with 32 random bytes. |
 | `itoguruma project add <project-id>` | `--inbox-agent` and interactive confirmation | `--display-name`, `--url` | Adds an enabled known project through the server. |
@@ -103,7 +103,7 @@ Success returns `{"messageId":"<notification-id>","crPath":"...","fromProject":"
 
 ### `hook`
 
-Syntax: `itoguruma hook (--agent <inbox-id>|--project-inbox) --consumer-agent <consumer-id> [--limit <1..500>] [--lease-seconds <seconds>] [--thread <id>] [--message-type <type>] [--url <url>]`. Exactly one inbox selector is required. Input is JSON read from standard input; `--project-inbox` resolves the registered project from the input `cwd` Git repository name.
+Syntax: `itoguruma hook (--agent <inbox-id>|--project-inbox) --consumer-agent <consumer-id> [--limit <1..500>] [--lease-seconds <seconds>] [--thread <id>] [--message-type <type>] [--url <url>]`. Exactly one inbox selector is required. Input is JSON read from standard input; `--project-inbox` resolves the registered project from the input `cwd` Git repository name, or outside a Git repository from the name of `cwd` itself when it contains `AGENTS.md` or `CLAUDE.md`.
 
 The command leases matching messages and formats hook context. No matching message returns no output and exit `0`; ordinary context is written to standard output and exits `0`. A `Stop` event with messages sets stop state, writes context to standard error, and exits `2`. Example input: `{"hook_event_name":"UserPromptSubmit","cwd":"C:\\work\\my-project"}`. Example result: `Messages for my-project: ...`. Invalid JSON is treated as absent optional fields; missing selectors, authentication/transport failure, and server validation errors return nonzero. A lease is created, so the consuming Hook must process and ACK each message using its lease ID.
 
@@ -356,7 +356,7 @@ Inputs: `sender_agent_id`, `provider`, `thread_id`, `payload_json`; optional `id
 
 ### `get_hook_context`
 
-Required `consumer_agent_id` and exactly one of `agent_id` or `working_directory`; optional event name, limit (default 50), lease seconds (default 300), thread, and type. Leases messages and returns `{ "context":..., "agentId":..., "shouldStop":..., "messages":[...] }`. A directory resolves to the enabled registered Project whose ID matches the containing Git repository name in invariant lowercase; no match returns null `context`/`agentId`, false stop, and an empty list without leasing. `shouldStop` is true only for matching messages on event `Stop`. Process and ACK each leased message.
+Required `consumer_agent_id` and exactly one of `agent_id` or `working_directory`; optional event name, limit (default 50), lease seconds (default 300), thread, and type. Leases messages and returns `{ "context":..., "agentId":..., "shouldStop":..., "messages":[...] }`. A directory resolves to the enabled registered Project whose ID matches the containing Git repository name in invariant lowercase (outside a Git repository, the directory's own name when it contains `AGENTS.md` or `CLAUDE.md`; parent directories are not used); no match returns null `context`/`agentId`, false stop, and an empty list without leasing. `shouldStop` is true only for matching messages on event `Stop`. Process and ACK each leased message.
 
 ### `get_auth_status`
 

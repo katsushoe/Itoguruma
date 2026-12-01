@@ -623,6 +623,30 @@ public sealed class ProcessIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task AgentHook_WhenProjectRootIsNotGitRepository_LeasesMessagesOfThatProject()
+    {
+        // 共有CR領域（CRs）はGitリポジトリではないため、作業ディレクトリ自身の名前で受信箱を選びます。
+        var databasePath = Path.Combine(_directory, "project-hook-plain.db");
+        var store = new SqliteMessageStore(databasePath);
+        var service = new MessagingService(store);
+        await service.InitializeAsync();
+        await service.RegisterAgentAsync("sender", "test");
+        await store.RegisterProjectInboxAsync("crs", "CRs");
+        await service.SendMessageAsync(new("sender", ["crs"], "shared CR message", "hook-plain-project", "codex"));
+        var projectRoot = Directory.CreateDirectory(Path.Combine(_directory, "plain-projects", "CRs")).FullName;
+        File.WriteAllText(Path.Combine(projectRoot, "AGENTS.md"), "# CR rules");
+        await using var server = await StartMcpServerAsync(databasePath);
+
+        var prompt = await RunAsync("itoguruma",
+            ["hook", "--project-inbox", "--consumer-agent", "codex"], databasePath,
+            JsonSerializer.Serialize(new { hook_event_name = "UserPromptSubmit", cwd = projectRoot }), server);
+
+        Assert.Equal(0, prompt.ExitCode);
+        Assert.Contains("shared CR message", prompt.StandardOutput, StringComparison.Ordinal);
+        Assert.Contains("agent_id: crs", prompt.StandardOutput, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AgentHook_WhenWorkspaceHasNoRegisteredProject_PrintsNothing()
     {
         var databasePath = Path.Combine(_directory, "project-hook-none.db");

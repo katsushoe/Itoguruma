@@ -45,6 +45,39 @@ public sealed class ProjectWorkspaceTests : IDisposable
         Assert.Null(ProjectWorkspace.FindProjectId(plain));
     }
 
+    [Theory]
+    [InlineData("AGENTS.md")]
+    [InlineData("CLAUDE.md")]
+    public void FindProjectId_WhenOutsideRepositoryInProjectRoot_ReturnsLowercaseDirectoryName(string marker)
+    {
+        // 共有CR領域（CRs）のように、Gitリポジトリではないプロジェクトのルートです。
+        var projectRoot = Directory.CreateDirectory(Path.Combine(_directory, "plain", "CRs")).FullName;
+        File.WriteAllText(Path.Combine(projectRoot, marker), "# rules");
+
+        Assert.Equal("crs", ProjectWorkspace.FindProjectId(projectRoot));
+    }
+
+    [Fact]
+    public void FindProjectId_WhenOutsideRepositoryBelowProjectRoot_ReturnsNull()
+    {
+        var projectRoot = Directory.CreateDirectory(Path.Combine(_directory, "plain", "CRs")).FullName;
+        File.WriteAllText(Path.Combine(projectRoot, "AGENTS.md"), "# rules");
+        var targetInbox = Directory.CreateDirectory(Path.Combine(projectRoot, "inbox", "Githubie")).FullName;
+
+        // 上位ディレクトリをたどらず、宛先プロジェクト名のフォルダでも別プロジェクトの受信箱を選びません。
+        Assert.Null(ProjectWorkspace.FindProjectId(targetInbox));
+    }
+
+    [Fact]
+    public void FindProjectId_WhenInsideRepositoryDirectoryWithAgentInstructions_ReturnsRepositoryName()
+    {
+        var repository = CreateRepository("Moyai");
+        var nested = Directory.CreateDirectory(Path.Combine(repository, "Tools")).FullName;
+        File.WriteAllText(Path.Combine(nested, "AGENTS.md"), "# rules");
+
+        Assert.Equal("moyai", ProjectWorkspace.FindProjectId(nested));
+    }
+
     private string CreateRepository(string name)
     {
         var repository = Directory.CreateDirectory(Path.Combine(_directory, name)).FullName;

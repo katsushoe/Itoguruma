@@ -430,7 +430,8 @@ public sealed class ItogurumaTools(MessagingService service, AuthenticationToken
     [McpServerTool(Name = "get_hook_context", UseStructuredContent = true)]
     [Description("Lease messages and format the same context produced by the CLI hook command. " +
         "Pass exactly one of agent_id or working_directory. With working_directory, the inbox is the enabled " +
-        "registered project whose ID is the containing Git repository name in invariant lowercase; " +
+        "registered project whose ID is the containing Git repository name in invariant lowercase " +
+        "(outside a Git repository, the working directory's own name when it contains AGENTS.md or CLAUDE.md); " +
         "when no such project exists, no message is leased and agent_id in the result is null.")]
     public async Task<ToolData<HookContextResult>> GetHookContext(string consumer_agent_id,
         string? agent_id = null, string? working_directory = null,
