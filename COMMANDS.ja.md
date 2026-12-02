@@ -18,7 +18,7 @@
 | `itoguruma history` | `--thread` | `--limit`, `--offset`, `--url` | 指定Threadのメッセージ履歴を作成日時の昇順で返します。 |
 | `itoguruma inspect-change-request` | `--payload-json` | `--url` | サーバー経由でCRファイルを再検証し、記録された状態との差異と実行責任の状態を返します。 |
 | `itoguruma transfer-change-request` | `--from`, `--provider`, `--thread`, `--payload-json` | `--idempotency-key`, `--url` | CRファイルの更新後に、CRの実行責任Projectとタスクを移管します。新Projectが通知をACKした時点で確定します。 |
-| `itoguruma hook` | `--agent`または`--project-inbox`のどちらか一方、`--consumer-agent` | `--limit`, `--lease-seconds`, `--thread`, `--message-type`, `--url` | サーバー経由でHook入力を読み、InboxをHook出力へ追加します。`--project-inbox`は入力`cwd`のGitリポジトリに対応する登録Projectの受信箱を使います（[HOOKS.ja.md](HOOKS.ja.md)）。 |
+| `itoguruma hook` | `--agent`または`--project-inbox`のどちらか一方、`--consumer-agent` | `--limit`, `--lease-seconds`, `--thread`, `--message-type`, `--url` | サーバー経由でHook入力を読み、InboxをHook出力へ追加します。`--project-inbox`は入力`cwd`のGitリポジトリに対応する登録Projectの受信箱を使います。Gitリポジトリ外では、`cwd`自身に`AGENTS.md`または`CLAUDE.md`がある場合だけ、その名前のProjectを使います（[HOOKS.ja.md](HOOKS.ja.md)）。 |
 | `itoguruma auth status` | なし | なし | トークン値を表示せず、設定有無と診断用世代IDを表示します。 |
 | `itoguruma auth rotate` | なし | なし | 明示確認後に32バイトの暗号学的乱数でユーザー認証トークンをローテーションします。 |
 | `itoguruma project add <project-id>` | `--inbox-agent`、対話確認 | `--display-name`、`--url` | サーバー上に有効なプロジェクトを追加します。 |
@@ -104,7 +104,7 @@ ACK済みを含む履歴を古い順に返します。不明なThreadは`[]`で�
 
 ### `hook`
 
-構文：`itoguruma hook (--agent <inbox-id>|--project-inbox) --consumer-agent <consumer-id> [--limit <1..500>] [--lease-seconds <seconds>] [--thread <id>] [--message-type <type>] [--url <url>]`。Inbox selectorはどちらか一方だけ指定します。標準入力からJSONを読み、`--project-inbox`は入力`cwd`のGitリポジトリ名から登録Projectを解決します。
+構文：`itoguruma hook (--agent <inbox-id>|--project-inbox) --consumer-agent <consumer-id> [--limit <1..500>] [--lease-seconds <seconds>] [--thread <id>] [--message-type <type>] [--url <url>]`。Inbox selectorはどちらか一方だけ指定します。標準入力からJSONを読み、`--project-inbox`は入力`cwd`のGitリポジトリ名から登録Projectを解決します。Gitリポジトリ外では、`AGENTS.md`または`CLAUDE.md`がある`cwd`自身の名前から解決します。
 
 一致するMessageをleaseし、Hook形式のcontextを作ります。該当なしなら出力なしで終了コード`0`、通常contextは標準出力と`0`です。Messageのある`Stop`イベントでは停止状態となり、contextを標準エラーへ出して終了コード`2`です。入力例：`{"hook_event_name":"UserPromptSubmit","cwd":"C:\\work\\my-project"}`。結果例：`Messages for my-project: ...`。JSON不正は省略可能フィールドなしとして扱います。selector不正、認証/通信失敗、サーバー検証エラーは非0です。leaseされるため、Hook側で各Messageを処理し、lease IDでACKしてください。
 
@@ -367,7 +367,7 @@ MCP呼び出しは`{ "data": ... }`のwrapperを返します。エラーは`isEr
 
 ### `get_hook_context`
 
-必須：`consumer_agent_id`と`agent_id`または`working_directory`のどちらか一方。任意：event名、limit（既定50）、lease秒（既定300）、thread、type。Messageをleaseし、`{"context":...,"agentId":...,"shouldStop":...,"messages":[...]}`を返します。directoryは、親Git Repository名のInvariant lowercaseと一致する有効登録Projectを解決します。該当なしはleaseせず、context/agentIdがnull、停止false、空配列です。Messageがありevent名が`Stop`の場合のみ`shouldStop=true`です。lease済みMessageを処理してACKしてください。
+必須：`consumer_agent_id`と`agent_id`または`working_directory`のどちらか一方。任意：event名、limit（既定50）、lease秒（既定300）、thread、type。Messageをleaseし、`{"context":...,"agentId":...,"shouldStop":...,"messages":[...]}`を返します。directoryは、親Git Repository名のInvariant lowercaseと一致する有効登録Projectを解決します（Gitリポジトリ外では、`AGENTS.md`または`CLAUDE.md`があるdirectory自身の名前。上位directoryは使いません）。該当なしはleaseせず、context/agentIdがnull、停止false、空配列です。Messageがありevent名が`Stop`の場合のみ`shouldStop=true`です。lease済みMessageを処理してACKしてください。
 
 ### `get_auth_status`
 
