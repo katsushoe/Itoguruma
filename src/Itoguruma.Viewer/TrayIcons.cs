@@ -40,26 +40,29 @@ internal sealed class TrayIcons : IDisposable
         _ => _base
     };
 
+    /// <summary>
+    /// アイコンを描き、右下に白い縁取り付きの単色の円形ランプを重ねた画像を作ります。
+    /// Moyai・Kotodama・Yosugaのトレイと同じ描き方です（直径は幅の半分で最小7px、縁は直径の1/7で最小1px）。
+    /// </summary>
+    internal static Bitmap DrawWithLamp(Icon application, Size size, Color color)
+    {
+        var bitmap = new Bitmap(size.Width, size.Height);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(Color.Transparent);
+        graphics.DrawIcon(application, new Rectangle(Point.Empty, size));
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var diameter = Math.Max(7f, size.Width * 0.5f);
+        var area = new RectangleF(size.Width - diameter, size.Height - diameter, diameter, diameter);
+        using (var ring = new SolidBrush(Color.White)) graphics.FillEllipse(ring, area);
+        var border = Math.Max(1f, diameter / 7f);
+        area.Inflate(-border, -border);
+        using (var fill = new SolidBrush(color)) graphics.FillEllipse(fill, area);
+        return bitmap;
+    }
+
     private static Icon WithLamp(Icon application, Size size, Color color)
     {
-        using var bitmap = new Bitmap(size.Width, size.Height);
-        using (var graphics = Graphics.FromImage(bitmap))
-        {
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            graphics.DrawIcon(application, new Rectangle(Point.Empty, size));
-
-            // 小さいトレイアイコンでも見分けられるよう、幅の半分ほどの円を白い縁で囲みます。
-            var diameter = Math.Max(7f, size.Width * 0.5f);
-            var lamp = new RectangleF(size.Width - diameter, size.Height - diameter, diameter, diameter);
-            using (var ring = new SolidBrush(Color.White)) graphics.FillEllipse(ring, lamp);
-            var rim = Math.Max(1f, diameter / 7f);
-            lamp.Inflate(-rim, -rim);
-            using (var fill = new LinearGradientBrush(lamp, ControlPaint.Light(color, 0.5f),
-                       ControlPaint.Dark(color, 0.1f), LinearGradientMode.Vertical))
-                graphics.FillEllipse(fill, lamp);
-            using (var edge = new Pen(ControlPaint.Dark(color, 0.45f), 1f)) graphics.DrawEllipse(edge, lamp);
-        }
-
+        using var bitmap = DrawWithLamp(application, size, color);
         var handle = bitmap.GetHicon();
         try
         {
