@@ -23,7 +23,10 @@ public sealed class MainForm : Form
     private bool _serverOperationRunning;
     private readonly StatusLed _statusLed = new();
     private readonly TrayIcons _trayIcons = new();
-    private readonly System.Windows.Forms.Timer _serverStatusTimer = new() { Interval = 10000 };
+    // 状態の変化を早く反映するため、5秒ごとに確認します（確認先はこのPC上のHealthだけです）。
+    private readonly System.Windows.Forms.Timer _serverStatusTimer = new() { Interval = 5000 };
+    // トレイアイコンにマウスを重ねたときの確認は、2秒に1回までにします。
+    private readonly ServerStatusRefreshGate _trayHoverRefreshGate = new(TimeSpan.FromSeconds(2));
     private bool _serverStatusRefreshing;
     private bool _serverStatusNotifyPending;
     // NotifyIcon.Textは127文字を超えると例外になります。
@@ -196,6 +199,12 @@ public sealed class MainForm : Form
         menu.Items.Add(_serverMenu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(L("Exit", "終了"), null, (_, _) => ExitApplication());
+        // 右クリックでメニューを開いたときと、アイコンにマウスを重ねたときにも、すぐ状態を確認します。
+        menu.Opening += async (_, _) => await RefreshServerStatusAsync(notify: false);
+        _notifyIcon.MouseMove += async (_, _) =>
+        {
+            if (_trayHoverRefreshGate.TryEnter(DateTime.UtcNow)) await RefreshServerStatusAsync(notify: false);
+        };
         _notifyIcon.ContextMenuStrip = menu;
         _notifyIcon.DoubleClick += (_, _) => ShowWindow();
     }
