@@ -20,5 +20,6 @@
     <Compile Include="../../src/Itoguruma.Viewer/ServerController.cs" Link="Viewer/ServerController.cs" />
     <Compile Include="../../src/Itoguruma.Viewer/UpdateDownloadPolicy.cs" Link="Viewer/UpdateDownloadPolicy.cs" />
     <Compile Include="../../src/Itoguruma.Viewer/UpdateDownloadCleanup.cs" Link="Viewer/UpdateDownloadCleanup.cs" />
+    <Compile Include="../../src/Itoguruma.Viewer/ServerStatusRefreshGate.cs" Link="Viewer/ServerStatusRefreshGate.cs" />
   </ItemGroup>
 </Project>
