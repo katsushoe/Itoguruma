@@ -34,6 +34,10 @@ if (@(Get-Process -Name "itoguruma-viewer" -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -ieq $viewerPath }).Count -ne 0) {
     throw "The Itoguruma Viewer process did not stop."
 }
+# The Viewer registers its own sign-in startup: a scheduled task, or a Run value where tasks are unavailable.
+Get-ScheduledTask -TaskName "ItogurumaViewer" -ErrorAction SilentlyContinue |
+    Unregister-ScheduledTask -Confirm:$false
+Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "ItogurumaViewer" -ErrorAction SilentlyContinue
 
 $removedPaths = @(
     (Join-Path $destinationRoot "bin\itoguruma"),

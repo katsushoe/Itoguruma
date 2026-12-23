@@ -1249,6 +1249,8 @@ public sealed class ProcessIntegrationTests : IDisposable
         var installer = File.ReadAllText(Path.Combine(repositoryRoot, "scripts", "Install-Itoguruma.ps1"));
 
         Assert.Contains("$managedPaths", uninstaller, StringComparison.Ordinal);
+        Assert.Contains("Get-ScheduledTask -TaskName \"ItogurumaViewer\"", uninstaller, StringComparison.Ordinal);
+        Assert.Contains("-Name \"ItogurumaViewer\" -ErrorAction SilentlyContinue", uninstaller, StringComparison.Ordinal);
         Assert.Contains("User data is intentionally retained", uninstaller, StringComparison.Ordinal);
         Assert.DoesNotContain("Remove-Item -LiteralPath $destinationRoot -Recurse", uninstaller, StringComparison.Ordinal);
         Assert.Contains("NOT UPGRADINGPRODUCTCODE", package, StringComparison.Ordinal);
