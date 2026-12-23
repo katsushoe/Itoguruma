@@ -99,13 +99,13 @@ public sealed class MainForm : Form
         _timer.Start();
         Shown += async (_, _) =>
         {
-            try { StartupRegistration.SetEnabled(_settings.StartWithWindows, Application.ExecutablePath); }
+            if (_startHidden) Hide();
+            try { StartupRegistration.Synchronize(_settings.StartWithWindows, Application.ExecutablePath); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
                 _state.Text = L("Startup setting could not be applied", "スタートアップ設定を適用できませんでした");
                 _details.Text = ex.Message;
             }
-            if (_startHidden) Hide();
             await RefreshServerStatusAsync(notify: false);
             await RefreshAsync();
             if (_settings.AutoUpdate) _ = CheckForUpdatesAsync(showNoUpdate: false);

@@ -431,7 +431,8 @@ try {
 
     $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
     Remove-ItemProperty -Path $runKey -Name "ItogurumaServer" -ErrorAction SilentlyContinue
-    # Keep an enabled Viewer startup entry pointing at this installation; a tray start never re-registers it.
+    # Keep an enabled Viewer startup entry pointing at this installation. The Viewer moves it to the
+    # ItogurumaViewer scheduled task when it starts below.
     if ($null -ne (Get-ItemProperty -Path $runKey -Name "ItogurumaViewer" -ErrorAction SilentlyContinue)) {
         $viewerStartupCommand = '"' + (Join-Path $destinationRoot "bin\viewer\itoguruma-viewer.exe") + '" --tray'
         Set-ItemProperty -Path $runKey -Name "ItogurumaViewer" -Value $viewerStartupCommand
