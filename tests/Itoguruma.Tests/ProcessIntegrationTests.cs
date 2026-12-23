@@ -1302,6 +1302,28 @@ public sealed class ProcessIntegrationTests : IDisposable
         Assert.DoesNotContain("Unhandled exception.", error, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task McpServer_WhenAuthenticationTokenIsMissing_RecordsFailureInLogDirectory()
+    {
+        var logDirectory = Path.Combine(_directory, "startup-failure-logs");
+        var startInfo = CreateMcpServerStartInfo(
+            Path.Combine(_directory, "missing-token.db"),
+            $"http://127.0.0.1:{GetAvailablePort()}",
+            $"Itoguruma.Tests/{Guid.NewGuid():N}");
+        var logOptionIndex = startInfo.ArgumentList.IndexOf("--log-dir");
+        startInfo.ArgumentList[logOptionIndex + 1] = logDirectory;
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Process did not start.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await process.WaitForExitAsync(timeout.Token);
+
+        Assert.Equal(1, process.ExitCode);
+        var fatalLog = Assert.Single(Directory.GetFiles(logDirectory, "itoguruma-server-fatal-*.log"));
+        var content = await File.ReadAllTextAsync(fatalLog);
+        Assert.Contains("[FatalStartup]", content, StringComparison.Ordinal);
+        Assert.Contains("Itoguruma:AuthenticationToken is required.", content, StringComparison.Ordinal);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory)) Directory.Delete(_directory, true);

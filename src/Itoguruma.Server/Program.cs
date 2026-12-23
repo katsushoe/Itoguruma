@@ -23,6 +23,7 @@ static async Task<int> RunServerAsync(string[] args)
     var configDirectory = GetOption(args, "--config-dir") ?? AppContext.BaseDirectory;
     var logDirectory = GetOption(args, "--log-dir") ?? Path.Combine(AppContext.BaseDirectory, "logs");
     Directory.CreateDirectory(logDirectory);
+    StartupExceptionReporter.UseLogDirectory(logDirectory);
     var logPath = Path.Combine(logDirectory, $"itoguruma-server-{DateTimeOffset.Now:yyyyMMdd}.log");
     using var logStream = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
     using var logWriter = new StreamWriter(logStream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
@@ -219,6 +220,7 @@ internal static class StartupExceptionReporter
 {
     private static readonly TextWriter StandardError = Console.Error;
     private static readonly object SyncRoot = new();
+    private static string? _logDirectory;
 
     public static void Register()
     {
@@ -233,6 +235,19 @@ internal static class StartupExceptionReporter
         };
     }
 
+    /// <summary>
+    /// Also records failures in the configured log directory. The user profile copy alone is lost
+    /// when Windows signs the user in with a temporary profile.
+    /// </summary>
+    public static void UseLogDirectory(string logDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(logDirectory);
+        lock (SyncRoot)
+        {
+            _logDirectory = logDirectory;
+        }
+    }
+
     public static void Report(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
@@ -241,7 +256,8 @@ internal static class StartupExceptionReporter
         lock (SyncRoot)
         {
             TryWriteStandardError(message);
-            TryWriteFallbackLog(message);
+            if (_logDirectory is not null) TryWriteFatalLog(() => _logDirectory, message);
+            TryWriteFatalLog(GetProfileLogDirectory, message);
         }
     }
 
@@ -258,14 +274,16 @@ internal static class StartupExceptionReporter
         }
     }
 
-    private static void TryWriteFallbackLog(string message)
+    private static string GetProfileLogDirectory() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Itoguruma",
+        "logs");
+
+    private static void TryWriteFatalLog(Func<string> getDirectory, string message)
     {
         try
         {
-            var directory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Itoguruma",
-                "logs");
+            var directory = getDirectory();
             Directory.CreateDirectory(directory);
             var path = Path.Combine(directory, $"itoguruma-server-fatal-{DateTimeOffset.Now:yyyyMMdd}.log");
             File.AppendAllText(path, message + Environment.NewLine, new UTF8Encoding(false));
