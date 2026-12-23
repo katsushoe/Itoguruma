@@ -10,6 +10,7 @@ This guide describes the Server, CLI, Viewer, installer, and generated Codex/Cla
 | :--- | :--- | :--- |
 | Server `appsettings.json` | `<install-directory>\config\appsettings.json`; default install directory is `C:\Itoguruma` | Installer creates it from the packaged template; Server reads the directory selected by `--config-dir`. |
 | Daily Server log | `<install-directory>\logs\itoguruma-server-YYYYMMDD.log` | Server; `--log-dir` selects the log directory. |
+| Server startup failure log | `itoguruma-server-fatal-YYYYMMDD.log` in the Server log directory and in `%LOCALAPPDATA%\Itoguruma\logs` | Server; written only when startup or a background task fails. If the log directory cannot be created, only the `%LOCALAPPDATA%` copy is written. |
 | SQLite database | Installer: `<install-directory>\data\messages.db`; direct Server default: `%LOCALAPPDATA%\Itoguruma\messages.db` | Server. The installer writes an explicit `DatabasePath`. |
 | Codex MCP settings | `%USERPROFILE%\.codex\config.toml` | `itoguruma configure codex`. |
 | Codex Hook settings | `%USERPROFILE%\.codex\hooks.json` | `itoguruma configure codex`. |

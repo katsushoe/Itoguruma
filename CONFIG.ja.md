@@ -10,6 +10,7 @@
 | :--- | :--- | :--- |
 | Server `appsettings.json` | `<install-directory>\config\appsettings.json`（既定のインストール先は`C:\Itoguruma`） | インストーラーがテンプレートから作成。Serverは`--config-dir`で選択した場所を読む。 |
 | Server日次ログ | `<install-directory>\logs\itoguruma-server-YYYYMMDD.log` | Server。`--log-dir`で変更可能。 |
+| Server起動失敗ログ | Serverログの保存先と`%LOCALAPPDATA%\Itoguruma\logs`の`itoguruma-server-fatal-YYYYMMDD.log` | Server。起動またはバックグラウンド処理が失敗した時だけ書き込む。ログの保存先を作成できない場合は`%LOCALAPPDATA%`側だけに書き込む。 |
 | SQLiteデータベース | インストール時`<install-directory>\data\messages.db`、直接起動時の既定`%LOCALAPPDATA%\Itoguruma\messages.db` | Server。インストーラーは`DatabasePath`を明示設定。 |
 | Codex MCP設定 | `%USERPROFILE%\.codex\config.toml` | `itoguruma configure codex`。 |
 | Codex Hook設定 | `%USERPROFILE%\.codex\hooks.json` | `itoguruma configure codex`。 |
