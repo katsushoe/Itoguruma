@@ -14,8 +14,15 @@ internal static class Program
         if (string.IsNullOrWhiteSpace(configDirectory))
             Environment.SetEnvironmentVariable("ITOGURUMA_CONFIG_DIR", Path.Combine(installationRoot, "config"));
         AppLocalization.ConfigureFromEnvironment();
-        ApplicationConfiguration.Initialize();
         var startHidden = args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
+        // Windows Formsの初期化は一時フォルダーを使うため、先に確認します。待つのは画面を出さない自動起動の時だけです。
+        var temp = TempDirectory.EnsureAvailable(startHidden ? TempDirectory.LogonTimeout : TimeSpan.Zero);
+        var logDirectory = Path.Combine(installationRoot, "logs");
+        if (temp.UsedFallback)
+            ViewerLog.Write(logDirectory, 'W', $"[Startup] Temporary folder was not available after {temp.Waited.TotalMilliseconds:0} ms; using the Windows default folder for this run");
+        else if (temp.Waited > TimeSpan.FromSeconds(1))
+            ViewerLog.Write(logDirectory, 'I', $"[Startup] Temporary folder became available after {temp.Waited.TotalMilliseconds:0} ms");
+        ApplicationConfiguration.Initialize();
         var databasePath = args.FirstOrDefault(argument => !string.Equals(argument, "--tray", StringComparison.OrdinalIgnoreCase));
         if (string.IsNullOrWhiteSpace(databasePath))
         {
