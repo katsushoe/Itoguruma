@@ -203,6 +203,7 @@ try {
     Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
     $requiredFiles = @(
         "bin\server\Itoguruma.Server.exe",
+        "bin\server\e_sqlite3.dll",
         "bin\itoguruma\itoguruma.exe",
         "bin\viewer\itoguruma-viewer.exe",
         "bin\database-migrator\itoguruma-database-migrator.exe",

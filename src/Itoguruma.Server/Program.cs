@@ -33,6 +33,8 @@ static async Task<int> RunServerAsync(string[] args)
     var synchronizedLogWriter = TextWriter.Synchronized(logWriter);
     Console.SetOut(synchronizedLogWriter);
     Console.SetError(synchronizedLogWriter);
+    // Do not wait for the temporary folder: every agent depends on this server, and it can start without the folder.
+    var temp = TempDirectory.EnsureAvailable(TimeSpan.Zero);
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     {
         Args = args,
@@ -100,6 +102,12 @@ static async Task<int> RunServerAsync(string[] args)
     var app = builder.Build();
     await app.Services.GetRequiredService<MessagingService>().InitializeAsync();
     app.Logger.LogInformation(AppLocalization.Text("[Startup] Itoguruma server starting at {ServerUrl}", "[起動] Itogurumaサーバーを開始します: {ServerUrl}"), serverUrl);
+    if (temp.UsedFallback)
+    {
+        app.Logger.LogWarning(AppLocalization.Text(
+            "[Startup] The temporary folder is not available; using the Windows default folder for this run",
+            "[起動] 一時フォルダーを使えないため、今回はWindows標準の一時フォルダーを使います"));
+    }
     app.Use(async (context, next) =>
     {
         if (!context.Request.Path.StartsWithSegments("/mcp"))

@@ -10,6 +10,7 @@ This guide describes the Server, CLI, Viewer, installer, and generated Codex/Cla
 | :--- | :--- | :--- |
 | Server `appsettings.json` | `<install-directory>\config\appsettings.json`; default install directory is `C:\Itoguruma` | Installer creates it from the packaged template; Server reads the directory selected by `--config-dir`. |
 | Daily Server log | `<install-directory>\logs\itoguruma-server-YYYYMMDD.log` | Server; `--log-dir` selects the log directory. |
+| Viewer log | `<install-directory>\logs\itoguruma-viewer-YYYYMMDD.log` | Viewer; written only when startup had to wait for, or switch, the [temporary folder](#temporary-folder-at-startup). |
 | Server startup failure log | `itoguruma-server-fatal-YYYYMMDD.log` in the Server log directory and in `%LOCALAPPDATA%\Itoguruma\logs` | Server; written only when startup or a background task fails. If the log directory cannot be created, only the `%LOCALAPPDATA%` copy is written. |
 | SQLite database | Installer: `<install-directory>\data\messages.db`; direct Server default: `%LOCALAPPDATA%\Itoguruma\messages.db` | Server. The installer writes an explicit `DatabasePath`. |
 | Codex MCP settings | `%USERPROFILE%\.codex\config.toml` | `itoguruma configure codex`. |
@@ -44,6 +45,16 @@ The installer starts the Viewer in the Windows notification area. Closing or min
 At startup, the Viewer checks the latest stable GitHub Release. If it is newer than the installed version, the Viewer downloads the matching x64 MSI and `SHA256SUMS.txt` into a temporary directory and starts Windows Installer only after the SHA-256 values match. If release lookup, download, or verification fails, the current Itoguruma remains available. Applying an update restarts the Server. Windows Installer keeps the downloaded MSI open while it runs, so the Viewer deletes leftover download directories (`itoguruma-update-*` under the temporary directory) at the start of its next update check.
 
 Server and CLI accept only HTTP loopback endpoints. Server `ServerUrl` must be the origin root (no path); CLI `--url` also accepts the `/mcp` endpoint and normalizes it to `/mcp`. Remote hosts, HTTPS, query strings, and fragments are not supported by these settings.
+
+### Temporary folder at startup
+
+The Server and the Viewer check at startup that the temporary folder (`TMP` / `TEMP` environment variables) is writable. It can be missing when it points to a location that is prepared after sign-in, such as a RAM disk.
+
+- Viewer, automatic startup (`--tray`): waits up to 60 seconds, then switches to `%LOCALAPPDATA%\Temp`. A wait longer than 1 second or a switch is written to the Viewer log.
+- Viewer, started manually: switches without waiting.
+- Server: switches without waiting, so that agents can connect as soon as possible. The switch is written to the daily Server log.
+
+The switch applies only to that process and the processes it starts; the Windows environment variables are not changed. There is no setting for this.
 
 ## Main Settings
 

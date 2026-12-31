@@ -10,6 +10,7 @@
 | :--- | :--- | :--- |
 | Server `appsettings.json` | `<install-directory>\config\appsettings.json`（既定のインストール先は`C:\Itoguruma`） | インストーラーがテンプレートから作成。Serverは`--config-dir`で選択した場所を読む。 |
 | Server日次ログ | `<install-directory>\logs\itoguruma-server-YYYYMMDD.log` | Server。`--log-dir`で変更可能。 |
+| Viewerログ | `<install-directory>\logs\itoguruma-viewer-YYYYMMDD.log` | Viewer。起動時に[一時フォルダー](#起動時の一時フォルダー)を待った時か、切り替えた時だけ書き込む。 |
 | Server起動失敗ログ | Serverログの保存先と`%LOCALAPPDATA%\Itoguruma\logs`の`itoguruma-server-fatal-YYYYMMDD.log` | Server。起動またはバックグラウンド処理が失敗した時だけ書き込む。ログの保存先を作成できない場合は`%LOCALAPPDATA%`側だけに書き込む。 |
 | SQLiteデータベース | インストール時`<install-directory>\data\messages.db`、直接起動時の既定`%LOCALAPPDATA%\Itoguruma\messages.db` | Server。インストーラーは`DatabasePath`を明示設定。 |
 | Codex MCP設定 | `%USERPROFILE%\.codex\config.toml` | `itoguruma configure codex`。 |
@@ -44,6 +45,16 @@ Codex/Claude Codeの設定は`itoguruma configure codex|claude`が生成しま�
 自動更新は起動時にGitHubの最新正式Releaseを確認します。現在版より新しい場合は対応するx64 MSIと`SHA256SUMS.txt`を一時フォルダーへダウンロードし、SHA-256が一致した場合だけWindows Installerを起動します。Release確認、ダウンロードまたは検証に失敗した場合も、現在のItogurumaは使用できます。更新を適用するとServerが再起動されます。Windows Installerは導入中にダウンロードしたMSIを開いたままにするため、Viewerは次の更新確認の開始時に、残ったダウンロード用フォルダー（一時フォルダー内の`itoguruma-update-*`）を削除します。
 
 ServerとCLIが受け付けるのはHTTPのloopback接続先だけです。Serverの`ServerUrl`はパスを含まないorigin、CLIの`--url`はoriginまたは`/mcp`エンドポイントです。CLIは`/mcp`へ正規化します。リモートホスト、HTTPS、クエリ、フラグメントは使用できません。
+
+### 起動時の一時フォルダー
+
+ServerとViewerは、起動時に一時フォルダー（環境変数`TMP`・`TEMP`）へ書き込めるかを確認します。RAMディスクのようにサインインの後で用意される場所を指定していると、まだ存在しないことがあるためです。
+
+- Viewerの自動起動（`--tray`）：最大60秒待ち、それでも使えなければ`%LOCALAPPDATA%\Temp`へ切り替えます。1秒を超えて待った時と切り替えた時は、Viewerログへ記録します。
+- Viewerの手動起動：待たずに切り替えます。
+- Server：AIがすぐに接続できるよう、待たずに切り替えます。切り替えた時はServer日次ログへ記録します。
+
+切り替えはそのプロセスと、そこから起動するプロセスだけに適用し、Windowsの環境変数は変更しません。設定項目はありません。
 
 ## 主な設定
 

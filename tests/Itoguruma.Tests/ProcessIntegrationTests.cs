@@ -1324,6 +1324,29 @@ public sealed class ProcessIntegrationTests : IDisposable
         Assert.Contains("Itoguruma:AuthenticationToken is required.", content, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task McpServer_WhenTemporaryFolderIsMissing_StartsWithFallbackAndLogsIt()
+    {
+        var missing = Path.Combine(_directory, "missing-temp");
+        await using var server = await StartMcpServerAsync(Path.Combine(_directory, "missing-temp.db"), missing);
+
+        var log = await ReadSharedLogAsync(Assert.Single(Directory.GetFiles(Path.Combine(_directory, "logs"), "itoguruma-server-*.log")));
+
+        Assert.Contains("The temporary folder is not available", log, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(missing));
+    }
+
+    [Fact]
+    public void ReleaseBuild_KeepsNativeLibrariesOutsideExecutables()
+    {
+        var repositoryRoot = FindRepositoryRoot();
+        var build = File.ReadAllText(Path.Combine(repositoryRoot, "scripts", "Build-Release.ps1"));
+        var installer = File.ReadAllText(Path.Combine(repositoryRoot, "scripts", "Install-Itoguruma.ps1"));
+
+        Assert.Contains("-p:IncludeNativeLibrariesForSelfExtract=false", build, StringComparison.Ordinal);
+        Assert.Contains("\"bin\\server\\e_sqlite3.dll\"", installer, StringComparison.Ordinal);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
@@ -1362,7 +1385,7 @@ public sealed class ProcessIntegrationTests : IDisposable
         return new(0, string.Empty, string.Empty, output);
     }
 
-    private async Task<RunningMcpServer> StartMcpServerAsync(string databasePath)
+    private async Task<RunningMcpServer> StartMcpServerAsync(string databasePath, string? temporaryDirectory = null)
     {
         Directory.CreateDirectory(_directory);
         var serverUrl = $"http://127.0.0.1:{GetAvailablePort()}";
@@ -1372,6 +1395,11 @@ public sealed class ProcessIntegrationTests : IDisposable
         var credentialStore = new WindowsCredentialTokenStore(credentialTarget);
         credentialStore.Save(new StoredAuthenticationToken(authenticationToken, generationId));
         var startInfo = CreateMcpServerStartInfo(databasePath, serverUrl, credentialTarget);
+        if (temporaryDirectory is not null)
+        {
+            startInfo.Environment["TMP"] = temporaryDirectory;
+            startInfo.Environment["TEMP"] = temporaryDirectory;
+        }
         var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Process did not start.");
         var standardOutput = process.StandardOutput.ReadToEndAsync();
         var standardError = process.StandardError.ReadToEndAsync();

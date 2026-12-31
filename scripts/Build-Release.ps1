@@ -60,7 +60,9 @@ $publishArguments = @(
     "-r", "win-x64",
     "--self-contained", "true",
     "-p:PublishSingleFile=true",
-    "-p:IncludeNativeLibrariesForSelfExtract=true",
+    # Keep native libraries beside each executable. Embedded ones are extracted to the temporary folder before
+    # any Itoguruma code runs, so startup fails when that folder is not ready yet (ADR 0011).
+    "-p:IncludeNativeLibrariesForSelfExtract=false",
     "-p:DebugType=None",
     "-p:DebugSymbols=false",
     "-p:Version=$normalizedVersion",
